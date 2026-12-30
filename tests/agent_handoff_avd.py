@@ -96,7 +96,24 @@ def status(page):
         con.close()
 
 
-def exercise(exe, profile, args=None, outage=False, kill=False, revoked=False):
+def wait_phase(page, want, allowed, timeout=70):
+    start=time.monotonic()
+    while time.monotonic()-start < timeout:
+        phase=status(page)
+        if phase==want:
+            print("Observed %s in %.2fs without tool calls"%(phase,time.monotonic()-start),flush=True)
+            return
+        assert phase in allowed, (phase,want)
+        time.sleep(.25)
+    raise AssertionError("no automatic transition to "+want)
+
+
+def remove_connection():
+    tap(open_help(ui()),"连接管理")
+    tap(ui(),"移除连接")
+
+
+def exercise(exe, profile, args=None, outage=False, kill=False, before="ready", after=None, old=None):
     env=dict(os.environ,LOCALAPPDATA=profile)
     with subprocess.Popen([exe,"-capture","-headless"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, env=env, creationflags=subprocess.CREATE_NO_WINDOW) as proc:
@@ -105,20 +122,7 @@ def exercise(exe, profile, args=None, outage=False, kill=False, revoked=False):
             if args is None:
                 # No connection argument and no MCP requests until the new
                 # process's own background monitor has completed the handshake.
-                start=time.monotonic()
-                while time.monotonic()-start < (16 if revoked else 55):
-                    phase=status(page)
-                    if phase=="ready":
-                        assert not revoked, "revoked profile reconnected"
-                        print("Fresh process recovered before stdin in %.2fs"%(time.monotonic()-start),flush=True)
-                        break
-                    assert phase=="restoring",phase
-                    time.sleep(.5)
-                else:
-                    assert revoked, "no background reconnect"
-                    standby()
-                    print("Phone stop and reopen rejected the old profile",flush=True)
-                    return
+                wait_phase(page,before,("restoring","reconnecting"))
 
             def rpc(method, expect_error=False, **params):
                 request = dict(jsonrpc="2.0", id=1, method=method, params=params)
@@ -138,7 +142,33 @@ def exercise(exe, profile, args=None, outage=False, kill=False, revoked=False):
             def call(name, **kw):
                 return rpc("tools/call", name=name, arguments=kw)
 
+            def denied(why):
+                for name in ("devices","take_photo","act_and_observe","call","capture_status"):
+                    result=rpc("tools/call",name=name,arguments={},expect_error=True)
+                    assert why in result["content"][0]["text"]
+
+            def check_removed():
+                denied("已移除连接")
+                assert not Path(profile,"Xiaozhuaji","MCP","tailcat.bin").exists()
+                if old:
+                    rejected=rpc("tools/call",name="devices",arguments=old,expect_error=True)
+                    assert "已移除连接" in rejected["content"][0]["text"]
+                assert status(page)=="removed"
+                standby()
+                tap(open_help(ui()),"连接管理")
+                nodes=ui()
+                assert "移除连接" not in nodes and any("没有已保存" in text for text in nodes)
+                tap(nodes,"返回")
+                print("Removal acknowledged, no local credentials or stale retries",flush=True)
+
             print("Connector", rpc("initialize", protocolVersion="2025-11-25")["serverInfo"]["version"],flush=True)
+            if before=="removed":
+                check_removed()
+                return
+            if before=="suspended":
+                denied("已关闭 MCP")
+                tap(ui(),"开启 MCP")
+                wait_phase(page,"ready",("suspended","reconnecting"))
             tools = rpc("tools/list")["tools"]
             assert len(tools)==(9 if args else 15) and "connection" in tools[0]["inputSchema"]["properties"]
             t=time.monotonic()
@@ -162,6 +192,17 @@ def exercise(exe, profile, args=None, outage=False, kill=False, revoked=False):
             call("hangup",device_id="phone",call_id=info["call_id"])
             assert "一致，允许" not in ui()
             print("devices(), 15 tools, camera JPEG, connected call and hangup verified",flush=True)
+            if after=="pause":
+                tap(ui(),"关闭 MCP")
+                assert "开启 MCP" in ui()
+                assert "Client Package Name: cn.fieldlens.mobile," not in adb("shell","dumpsys media.camera")
+                wait_phase(page,"suspended",("ready","reconnecting"))
+                denied("已关闭 MCP")
+                assert Path(profile,"Xiaozhuaji","MCP","tailcat.bin").exists()
+            if after=="remove":
+                remove_connection()
+                wait_phase(page,"removed",("ready","reconnecting"))
+                check_removed()
             if kill:
                 proc.kill()
                 proc.wait(timeout=10)
@@ -189,14 +230,23 @@ if __name__ == "__main__":
         exercise(sys.argv[1],profile,link,"--outage" in sys.argv,kill=True)
         blob=Path(profile,"Xiaozhuaji","MCP","tailcat.bin").read_bytes()
         assert link["connection"].split(":")[-1].encode() not in blob
-        del link
-        exercise(sys.argv[1],profile)
+        exercise(sys.argv[1],profile,after="pause",kill=True)
+        exercise(sys.argv[1],profile,before="suspended")
         print("Normal EOF, restarting phone app and EXE",flush=True)
         adb("shell","am","force-stop","cn.fieldlens.mobile")
         adb("shell","am","start","-W","-n","cn.fieldlens.mobile/.MainActivity")
         exercise(sys.argv[1],profile)
+        print("Remove while desktop is offline and phone MCP is off, then restart phone",flush=True)
         tap(ui(),"关闭 MCP")
-        tap(ui(),"开启 MCP")
+        remove_connection()
+        assert "开启 MCP" in ui()
+        adb("shell","am","force-stop","cn.fieldlens.mobile")
+        adb("shell","am","start","-W","-n","cn.fieldlens.mobile/.MainActivity")
         standby()
-        exercise(sys.argv[1],profile,revoked=True)
-        print("One copy, crash recovery, normal exit, Android restart, explicit revocation passed")
+        exercise(sys.argv[1],profile,before="removed",old=link)
+        exercise(sys.argv[1],profile,before="removed",old=link)
+        print("Fresh pairing and live removal",flush=True)
+        fresh=copy_link()
+        assert fresh!=link
+        exercise(sys.argv[1],profile,fresh,after="remove",old=fresh)
+        print("Crash recovery, phone close, EXE restart, Android restart, offline and live removal passed")

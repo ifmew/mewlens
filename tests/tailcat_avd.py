@@ -20,6 +20,12 @@ def click(label):
         raise AssertionError("missing test control "+label)
     tap(cur,target)
 
+def remove_connection():
+    click("Tailcat MCP")
+    click("连接管理")
+    cur=ui()
+    tap(cur,"移除连接" if "移除连接" in cur else "返回")
+
 def invite():
     cur=ui()
     if '拒绝并关闭' in cur:
@@ -27,6 +33,7 @@ def invite():
         cur=ui()
     if '复制配对码' not in cur:
         if 'Tailcat MCP' in cur:
+            remove_connection()
             if '关闭 MCP' in cur:
                 click('关闭 MCP')
             click('开启 MCP')
@@ -163,12 +170,13 @@ def run(exe,desktop_stop,crash,profile,require_direct=False):
             click("关闭 MCP")
         assert call("devices").get("isError")
         if not desktop_stop:
-            assert api("status")["phase"]=="reconnecting"
+            assert api("status")["phase"]=="suspended"
             assert api("disconnect")["phase"]=="idle"
             assert "开启 MCP" in ui()
         con,res=get(page.path)
         assert res.status==410
         con.close()
+        remove_connection()
         print("Stopped sharing, old stream revoked",flush=True)
     finally:
         proc.stdin.close()

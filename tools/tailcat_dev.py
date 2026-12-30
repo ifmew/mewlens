@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 import update_phone as phone
 
-CONNECTOR = phone.ROOT.parent / "xiaozhuaji-mcp/dist/xiaozhuaji-mcp-0.16.3.exe"
+CONNECTOR = phone.ROOT.parent / "xiaozhuaji-mcp/dist/xiaozhuaji-mcp-0.16.4.exe"
 
 
 def local_page(address):
@@ -135,26 +135,18 @@ def pair(process, hands_free=False, manual=False):
     address = process.stderr.readline().decode("ascii").strip()
     page = local_page(address)
     phase=connector_phase(page)
-    if phase in ("ready","restoring","reconnecting","busy"):
+    if phase!="idle":
         deadline=time.monotonic()+16
         while phase=="restoring" and time.monotonic()<deadline:
             time.sleep(.4)
             phase=connector_phase(page)
-        if phase in ("ready","reconnecting","busy"):
+        if phase in ("suspended","removed","remove_failed"):
+            print("手机已关闭 MCP 或移除连接，本次不发起新配对。", file=sys.stderr, flush=True)
+        else:
             print("正在复用本机已保存的 Tailcat 配对。", file=sys.stderr, flush=True)
-            return True
-        # Only issue a fresh development invite for the bound phone when
-        # it is in the foreground and visibly waiting for a new handoff.
-        try:
-            known=json.loads((phone.QUEUE / "device.json").read_text(encoding="utf-8"))
-            channel=phone.find_phone(known)
-            if phone.PACKAGE+"/" not in phone.adb("-t",channel,"shell","dumpsys window | grep mCurrentFocus || true"):
-                return True
-            raw=phone.adb("-t",channel,"exec-out","uiautomator","dump","/dev/tty")
-            if "帮助中复制连接信息" not in raw:
-                return True
-        except (OSError, RuntimeError, subprocess.TimeoutExpired):
-            return True
+        # A delayed removal can look exactly like an offline phone. Never
+        # replace an existing grant on the basis of a timeout or UI text.
+        return True
     device = json.loads((phone.QUEUE / "device.json").read_text(encoding="utf-8"))
     transport = phone.find_phone(device)
 

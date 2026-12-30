@@ -59,6 +59,7 @@ public final class MainActivity extends Activity implements StillCamera.Listener
     private final InputGesture.Burst typingBurst=new InputGesture.Burst();
     private boolean tailMode,networkChosen,showInvite;
     private TailMemory tailMemory;
+    private TailLink pausedLink,removedNotice;
     private String relayHost,tailState="",tailCode="",copiedInvite;
     private AlertDialog pairDialog;
     private final Runnable tailTick=this::pollTail;
@@ -588,7 +589,7 @@ public final class MainActivity extends Activity implements StillCamera.Listener
         serviceState.setTextColor(sharing && review==null?MINT:SOFT);
         networkIcon.setActivated(sharing && review==null);
         endpointStatus.setText(lan!=null?(tailMode?tailState:lan.url()):local?"相机已打开，未共享":
-            tailMode?"开启后到帮助复制连接信息":"点击选择网络或复制地址");
+            tailMode?(tailMemory.present()?"已保留连接 · 开启后自动重连":"开启后到帮助复制连接信息"):"点击选择网络或复制地址");
         serviceInfo.setContentDescription(serviceTitle.getText()+"，"+serviceState.getText()+"，"+endpointStatus.getText()+"，连接设置");
         share.setText(sharing?"关闭 MCP":"开启 MCP");
         share.setContentDescription(share.getText()+(sharing?"，同时关闭相机":"，同时开启相机"));
@@ -597,7 +598,7 @@ public final class MainActivity extends Activity implements StillCamera.Listener
     private void changeShare(){
         if(sharing){
             closeShare();
-            alert(tailMode?"MCP 和相机已关闭，原配对已撤销":"MCP 和相机已关闭");
+            alert(tailMode && tailMemory.present()?"MCP 和相机已关闭，连接已保留":"MCP 和相机已关闭");
             return;
         }
         if(review!=null || camera.busy() || saving){alert("请先返回取景");return;}
@@ -621,9 +622,54 @@ public final class MainActivity extends Activity implements StillCamera.Listener
         return true;
     }
     private void closeShare(){
+        if(resumed && lan!=null && lan.tail!=null && lan.tail.pause())pausedLink=lan.tail;
         suspendShare();
         clearInvite();
-        if(tailMode)tailMemory.forget();
+    }
+    private void stopNotices(){
+        if(pausedLink!=null){pausedLink.close();pausedLink=null;}
+        if(removedNotice!=null){removedNotice.close();removedNotice=null;}
+    }
+    private void deliverRemoval(){deliverRemoval(null);}
+    private void deliverRemoval(TailLink retired){
+        if(!resumed || !tailMode || removedNotice!=null || !tailMemory.pendingRemoval()){
+            if(retired!=null)retired.close();
+            return;
+        }
+        try{
+            removedNotice=TailLink.notifyRemoval(tailMemory,retired,notice->main.post(()->{
+                if(removedNotice!=notice)return;
+                notice.close();removedNotice=null;
+                tailMemory.acknowledged();
+            }));
+        }catch(IOException ignored){if(retired!=null)retired.close();}
+    }
+    private void manageConnection(){
+        boolean saved=tailMemory.present();
+        String status=!tailMode?"正在使用局域网":!sharing?"MCP 已关闭":tailState;
+        String detail=saved?"已保存一条 Tailcat 连接或邀请。关闭 MCP 会保留它，重新开启后原电脑可以自动重连。\n\n"+
+            "移除后原电脑立即失去访问权限，未使用的邀请也会失效。再次连接需要新的邀请。":
+            tailMemory.pendingRemoval()?"已移除连接。原电脑无法访问。双方在线时会通知电脑停止重试。":
+            "没有已保存的 Tailcat 连接。首次连接请在帮助中复制给 Agent。";
+        AlertDialog.Builder menu=new AlertDialog.Builder(this).setTitle("连接管理")
+            .setMessage(status+"\n"+(relayHost.isEmpty()?"公共 DERP":relayHost)+"\n\n"+detail)
+            .setNegativeButton("返回",null);
+        if(saved)menu.setPositiveButton("移除连接",(d,w)->removeConnection());
+        show(menu);
+        if(saved)dialog.getButton(DialogInterface.BUTTON_POSITIVE).setTextColor(RED);
+    }
+    private void removeConnection(){
+        boolean reopen=tailMode && sharing;
+        if(reopen)closeShare();
+        if(removedNotice!=null){removedNotice.close();removedNotice=null;}
+        clearInvite();
+        try{tailMemory.remove();}
+        catch(IOException e){alert(e.getMessage());return;}
+        TailLink retired=pausedLink;pausedLink=null;
+        deliverRemoval(retired);
+        if(reopen && resumed && !requesting && !isFinishing())permission(SHARE_GRANT);
+        showConnection();refreshGuidePrompt();
+        alert("已移除连接，原电脑无法再接入");
     }
     private void suspendShare(){
         developer.clear();
@@ -634,8 +680,7 @@ public final class MainActivity extends Activity implements StillCamera.Listener
         finishLens("共享已停止");
         if(inputRun!=null)inputRun.finish(false);
         main.removeCallbacks(tailTick);
-        // Switching to the chat app to paste a pending invitation is a
-        // pause. Clear the agent clipboard on admission or explicit stop.
+        // Switching to chat to paste a pending invitation is a pause.
         if(lan!=null && lan.tail!=null && !lan.tail.agent())clearInvite();
         tailCode="";tailState="";showInvite=false;
         if(pairDialog!=null){pairDialog.dismiss();pairDialog=null;}
@@ -653,13 +698,12 @@ public final class MainActivity extends Activity implements StillCamera.Listener
             AlertDialog.Builder menu=new AlertDialog.Builder(this).setTitle("Tailcat 连接")
                 .setMessage((lan==null?"当前未共享":tailState)+"\n"+(relayHost.isEmpty()?"公共 DERP":relayHost)+
                     "\n\n在帮助中复制连接信息，第一台接入的电脑可直接使用相机、键鼠和语音。"+
-                    "等待和使用均不限时。断网或连接器重启后会自动重连。离开前台暂停共享，关闭 MCP 撤销配对。")
-                .setNegativeButton("选择网络",(d,w)->chooseNetwork());
+                    "关闭 MCP 会保留连接。要永久退出，请在连接管理中移除连接。")
+                .setNegativeButton("选择网络",(d,w)->chooseNetwork())
+                .setNeutralButton("连接管理",(d,w)->manageConnection());
             if(lan==null)menu.setPositiveButton("开启 MCP",(d,w)->changeShare());
-            else{
-                menu.setNeutralButton("结束共享",(d,w)->changeShare());
-                if(!lan.tail.agent() && tailCode.isEmpty())menu.setPositiveButton("旧版扫码",(d,w)->showInvite=true);
-            }
+            else if(!lan.tail.agent() && tailCode.isEmpty())menu.setPositiveButton("旧版扫码",(d,w)->showInvite=true);
+            else menu.setPositiveButton("关闭 MCP",(d,w)->changeShare());
             show(menu);return;
         }
         String message=(lan==null?"开启 MCP 会同时打开相机。":lan.url())+
@@ -679,7 +723,7 @@ public final class MainActivity extends Activity implements StillCamera.Listener
         peer.setSingleLine();peer.setHint("电脑 IPv4 地址");
         peer.setText(wifiVoice);peer.setSelectAllOnFocus(true);
         show(new AlertDialog.Builder(this).setTitle("选择网络")
-            .setMessage("Tailcat · 跨网临时配对，只放行一台电脑。默认使用公共 DERP，可自选中继。\n\n局域网 · 同一 Wi-Fi 网段无需验证即可看画面、操作键鼠。仅在可信网络开启。下方地址只用于语音自动接通，可留空。")
+            .setMessage("Tailcat · 跨网连接，只放行一台电脑。切换到局域网会保留原配对。更换中继前需移除原连接。\n\n局域网 · 同一 Wi-Fi 网段无需验证即可看画面、操作键鼠。仅在可信网络开启。下方地址只用于语音自动接通，可留空。")
             .setView(peer).setNeutralButton("取消",null)
             .setNegativeButton("Wi-Fi",(d,w)->selectNetwork(false,peer.getText().toString().trim()))
             .setPositiveButton("Tailcat",(d,w)->tailOptions()));
@@ -707,18 +751,22 @@ public final class MainActivity extends Activity implements StillCamera.Listener
     private void selectNetwork(boolean tail,String value){
         if(!tail && !value.isEmpty() && !DirectAccess.validPeer(value)){alert("请填写电脑 IPv4 地址");return;}
         if(review!=null || saving || camera.busy()){alert("请先返回取景");return;}
+        if(tail && !value.equals(relayHost) && tailMemory.present()){
+            alert("更换中继前，请在「连接管理」移除原连接");return;
+        }
         if(tail && tailMode && value.equals(relayHost)){
             if(!sharing)changeShare();
             return;
         }
         if(!tail)voiceLocal=lan!=null && !tailMode?lan.localAddress():"";
-        if(sharing || tailMode)closeShare();
+        if(sharing || tailMode){suspendShare();clearInvite();}
+        stopNotices();
         networkChosen=true;tailMode=tail;directEnabled=false;
         if(tail)relayHost=value;else wifiVoice=value;
         preferences.edit().putBoolean("networkChosen",true).putBoolean("tailMode",tail).putBoolean("directEnabled",false)
             .putString("relayHost",relayHost)
             .putString("wifiVoice",wifiVoice).putString("voiceLocal",voiceLocal).apply();
-        showConnection();changeShare();
+        deliverRemoval();showConnection();changeShare();
     }
     private void clearInvite(){
         if(copiedInvite==null)return;
@@ -757,7 +805,7 @@ public final class MainActivity extends Activity implements StillCamera.Listener
                 if(pairDialog!=null)pairDialog.dismiss();
                 clearInvite();
                 pairDialog=new AlertDialog.Builder(this).setTitle("核对电脑指纹")
-                    .setMessage(tailCode+"\n\n确认与电脑配对窗口完全一致。允许这台电脑查看相机、操作已连接的蓝牙键鼠。语音需另行接听。共享不限时，断网自动重连，关闭 MCP 可结束。")
+                    .setMessage(tailCode+"\n\n确认与电脑配对窗口完全一致。允许这台电脑查看相机、操作已连接的蓝牙键鼠。语音需另行接听。共享不限时，关闭 MCP 后保留配对，可在连接管理中移除。")
                     .setCancelable(false).setNegativeButton("拒绝并关闭",(d,w)->closeShare())
                     .setPositiveButton("一致，允许",(d,w)->{
                         if(lan!=null && lan.tail==link && !link.confirm(tailCode))closeShare();
@@ -805,7 +853,7 @@ public final class MainActivity extends Activity implements StillCamera.Listener
         return true;
     }
     private void restartStandby(){
-        closeShare();
+        suspendShare();clearInvite();
         if(resumed && !requesting && tailMode && !isFinishing())permission(SHARE_GRANT);
     }
     @Override public void disconnected(LanMcp source){
@@ -1132,6 +1180,7 @@ public final class MainActivity extends Activity implements StillCamera.Listener
     }
     @Override protected void onResume(){
         super.onResume();resumed=true;batteryTask.run();
+        deliverRemoval();
         developer.resume();
         refreshVoice();
         if(pendingGrant!=0){int next=pendingGrant;pendingGrant=0;granted(next);}
@@ -1146,6 +1195,7 @@ public final class MainActivity extends Activity implements StillCamera.Listener
     }
     @Override protected void onPause(){
         developer.pause();
+        stopNotices();
         openShareOnResume=sharing;
         resumed=false;main.removeCallbacks(batteryTask);refreshVoice();
         if(micPrompt){super.onPause();return;}
@@ -1349,7 +1399,9 @@ public final class MainActivity extends Activity implements StillCamera.Listener
         if(code==SHARE_GRANT){
             if(lan==null){
                 try{
-                    lan=new LanMcp(this,this,tailMode?new TailLink(relayHost,tailMemory):null);
+                    TailLink link=pausedLink;pausedLink=null;
+                    if(tailMode && link==null)link=new TailLink(relayHost,tailMemory);
+                    lan=new LanMcp(this,this,link);
                     if(tailMode)tailCode=lan.tail.legacyCode();
                     if(!tailMode && !wifiVoice.isEmpty() && voiceLocal.isEmpty()){
                         voiceLocal=lan.localAddress();preferences.edit().putString("voiceLocal",voiceLocal).apply();
@@ -1532,7 +1584,7 @@ public final class MainActivity extends Activity implements StillCamera.Listener
         {"快速上手",
          "1   对准屏幕","小爪机用手机看屏幕、用蓝牙操作电脑。横向固定手机，四角外留出边框。稳定约一秒，绿框出现后等「已合焦」。",
          "2   连接智能体","首次点上方「复制给 Agent」，把完整信息粘贴给可信的智能体。以后在同一电脑和 Windows 用户下启动连接器会自动重连。使用时让小爪机保持前台。",
-         "3   添加 MCP","电脑使用 0.16.0 或更新的 xiaozhuaji-mcp.exe。智能体用复制内容调用 devices 后直接工作。只给一台电脑使用，勿发到群聊。若使用局域网，同一网段可直接接入。",
+         "3   添加 MCP","电脑使用 0.16.4 或更新的 xiaozhuaji-mcp.exe。智能体用复制内容调用 devices 后直接工作。只给一台电脑使用，勿发到群聊。若使用局域网，同一网段可直接接入。",
          "4   试拍一张","让智能体调用 devices，确认 camera 就绪。设备 ID 为 phone。用 live_preview 获取预览链接，或用 take_photo 拍照。只看画面无需配对蓝牙。",
          "5   连接键鼠","点「选择电脑」，按「拍照与键鼠」里的步骤配对。设备名旁显示「已连接」后，可用触控板和键盘。Wi-Fi 下使用键鼠无需填写电脑地址。",
          "让智能体用键盘","保持小爪机在前台取景。用 devices 确认 keyboard 就绪后，可用 act_and_observe 发送按键、组合键或短文本。",
@@ -1549,11 +1601,12 @@ public final class MainActivity extends Activity implements StillCamera.Listener
          "触控板和键盘","单指滑动移动指针，轻点左击，双指滚动。Ctrl、Shift、Alt 只作用于下一次按键。「短文本」最多 48 个英文字符，使用美式键盘布局，不自动回车。",
          "使用 EmulStick","把接收器插入电脑，选择原生组合键鼠模式。点「选择电脑 → EmulStick」，核对地址末四位后连接。"},
         {"停止与排查",
-         "关闭 MCP","停止共享和视频，同时关闭相机，蓝牙键鼠保持连接。「仅本机取景」只打开相机，不对外共享。",
+         "关闭 MCP","停止共享和视频，同时关闭相机，蓝牙键鼠保持连接。保留 Tailcat 配对，电脑只能查到关闭状态。重新开启 MCP 或重新打开应用可自动重连。",
+         "移除连接","在下方「连接管理」点「移除连接」。原电脑立即失去访问权限，收到移除通知后会停止重试。再次连接需重新复制。",
          "断开键鼠","停止向电脑发送输入，保留画面和 MCP。可点「重连」或「换电脑」。若要自检，先断开键鼠。自检只检查原生蓝牙注册。",
-         "暂时离开","退到手机桌面会停止相机、网络服务和键鼠。回来后自动恢复原配对。要撤销配对，请点「关闭 MCP」。",
+         "暂时离开","退到手机桌面会停止相机、网络服务和键鼠。回来后自动恢复原配对。",
          "预览打不开","关闭手机弹窗并返回取景。一次只能打开一个预览窗口。开启 MCP 后点网页「重新连接」。手机地址变化时重新调用 live_preview 或重开对讲入口。",
-         "Tailcat 自动重连","等待和共享均不限时。电脑断网、EXE 退出或重启后，同一 Windows 用户会自动恢复原配对，无需重新复制。手机关闭 MCP 或切换网络模式会撤销配对。"}
+         "Tailcat 自动重连","等待和共享均不限时。电脑断网、EXE 退出或重启后，同一 Windows 用户会自动恢复原配对，无需重新复制。切回 Tailcat 也会恢复连接。"}
     };
     private void sizeGuide(){
         int width=root.getWidth()-root.getPaddingLeft()-root.getPaddingRight();
@@ -1566,7 +1619,7 @@ public final class MainActivity extends Activity implements StillCamera.Listener
         }
         try{
             String invite=source.tail.agentInvite();
-            if(invite.isEmpty()){alert("当前连接已使用或已进入旧版配对，请关闭后重开 MCP");refreshGuidePrompt();return;}
+            if(invite.isEmpty()){alert("已有连接请到连接管理查看，旧版扫码可关闭后重开 MCP");refreshGuidePrompt();return;}
             String prompt=AgentConnection.prompt(relayHost,invite);
             ClipData clip=ClipData.newPlainText("小爪机连接信息",prompt);
             PersistableBundle extras=new PersistableBundle();
@@ -1575,7 +1628,7 @@ public final class MainActivity extends Activity implements StillCamera.Listener
             getSystemService(android.content.ClipboardManager.class).setPrimaryClip(clip);
             copiedInvite=prompt;
         }catch(IOException | SecurityException | IllegalArgumentException e){
-            restartStandby();alert("复制失败，原连接已失效");return;
+            restartStandby();alert("复制失败，请在连接管理中检查连接");return;
         }
         guide.dismiss();
         alert("已复制完整连接信息，请粘贴给可信智能体");
@@ -1588,9 +1641,9 @@ public final class MainActivity extends Activity implements StillCamera.Listener
             String state=source.tail.status();
             boolean waiting="waiting".equals(state) && !developer.verifying();
             enable(guideCopy,waiting);
-            guidePrompt.setText(waiting?"只粘贴给可信智能体。首台接入电脑上的同一 Windows 用户能自动重连，使用相机、已连接的键鼠和语音。关闭 MCP 可撤销。":
+            guidePrompt.setText(waiting?"只粘贴给可信智能体。首台接入电脑能自动重连，使用相机、已连接的键鼠和语音。要撤销请在连接管理中移除。":
                 "starting".equals(state)?"正在连接 Tailcat，准备好后即可复制。":
-                "reconnecting".equals(state)?"正在等待原连接器自动重连，无需重新复制。":"当前连接正在使用。结束后可复制新的连接信息。");
+                "reconnecting".equals(state)?"正在等待原连接器自动重连，无需重新复制。":"当前连接正在使用。要换电脑，请先在连接管理中移除连接。");
             guideCopy.setOnClickListener(v->copyAgentConnection(source));
             return;
         }
@@ -1658,6 +1711,8 @@ public final class MainActivity extends Activity implements StillCamera.Listener
         sections.getChildAt(0).performClick();
         Button settings=button("连接设置",v->{guide.dismiss();chooseService();});
         add(footer,settings,0,42,1,0);
+        Button manage=button("连接管理",v->{guide.dismiss();manageConnection();});
+        add(footer,manage,0,42,1,8);
         Button probe=button("键鼠自检",v->{
             if(hid.active()){alert("请先断开键鼠再自检");return;}
             guide.dismiss();permission(PROBE_GRANT);

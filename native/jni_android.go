@@ -75,6 +75,12 @@ func LinkInfo(id C.longlong, what C.int) *C.char {
 			out = s.invite()
 		case 3:
 			out = s.issue(true)
+		case 5:
+			s.mu.Lock()
+			if s.approved {
+				out = "pinned"
+			}
+			s.mu.Unlock()
 		case 4:
 			s.mu.Lock()
 			if s.agent {

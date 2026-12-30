@@ -1,4 +1,4 @@
-# 小爪机 0.16.3 · 1080p 单文件采集
+# 小爪机 0.16.4 · 1080p 单文件采集
 
 Android 局域网及 Tailcat 都支持单文件采集。Windows 连接器默认 9 个工具。加 `-capture` 后，在已授权的 Tailcat 连接上重新调用 `tools/list` 可发现 15 个工具。旧手机仍显示 9 个，原有参数不变。见[模拟多文件与密度测试](capture-density.md)和[模拟单文件验收](capture-results.md)。
 

@@ -128,6 +128,26 @@ class DevelopmentPairing(unittest.TestCase):
             find.assert_not_called()
             send.assert_not_called()
 
+    def test_pause_and_removal_do_not_pair_again(self):
+        for phases in (["removed"], ["remove_failed"], ["suspended"], ["restoring","removed"], ["restoring","suspended"]):
+            proc=MagicMock()
+            proc.stderr.readline.return_value=b"http://127.0.0.1:23456/#"+b"a"*64
+            with patch.object(dev,"connector_phase",side_effect=phases), patch.object(dev.time,"sleep"), \
+                    patch.object(dev.phone,"find_phone") as find, patch.object(dev,"receive_invite") as send:
+                self.assertTrue(dev.pair(proc,hands_free=True))
+                find.assert_not_called()
+                send.assert_not_called()
+
+    def test_delayed_removal_does_not_issue_a_developer_invitation(self):
+        proc=MagicMock()
+        proc.stderr.readline.return_value=b"http://127.0.0.1:23456/#"+b"a"*64
+        with patch.object(dev,"connector_phase",return_value="restoring"), \
+                patch.object(dev.time,"monotonic",side_effect=[0,18]), \
+                patch.object(dev.phone,"find_phone") as find, patch.object(dev,"receive_invite") as send:
+            self.assertTrue(dev.pair(proc,hands_free=True))
+            find.assert_not_called()
+            send.assert_not_called()
+
     @patch.object(dev,"connector_phase",return_value="idle")
     def test_strict_mode_stops_before_broadcast_on_a_standard_phone(self, phase):
         proc=MagicMock()

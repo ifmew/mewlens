@@ -4,12 +4,12 @@
 
 现场键鼠操作请使用 [EmulStick 仿真键鼠接收器](docs/emulstick.md)，硬件需另备。**手机原生蓝牙 HID 直连电脑仅用于本地测试。** 只拍照、看预览或语音对讲时无需接收器。
 
-**[下载 0.16.3 试用包](https://github.com/ifmew/mewlens/releases/download/v0.16.3/xiaozhuaji-0.16.3-trial.zip)** · [校验文件](https://github.com/ifmew/mewlens/releases/download/v0.16.3/xiaozhuaji-0.16.3-trial.zip.sha256) · [只下载 APK](https://github.com/ifmew/mewlens/releases/download/v0.16.3/xiaozhuaji-0.16.3.apk) · [Windows 连接器源码](https://github.com/ifmew/mewlens-mcp)
+**[下载 0.16.4 试用包](https://github.com/ifmew/mewlens/releases/download/v0.16.4/xiaozhuaji-0.16.4-trial.zip)** · [校验文件](https://github.com/ifmew/mewlens/releases/download/v0.16.4/xiaozhuaji-0.16.4-trial.zip.sha256) · [只下载 APK](https://github.com/ifmew/mewlens/releases/download/v0.16.4/xiaozhuaji-0.16.4.apk) · [Windows 连接器源码](https://github.com/ifmew/mewlens-mcp)
 
 试用包适用于 Android 10 及以上和 Windows x64。内含 APK、`xiaozhuaji-mcp.exe`、两份 SHA-256 校验文件和[试用说明](docs/小爪机试用说明.txt)。只用手机取景或在独立局域网直连时，单独安装 APK 即可。
 
 > [!WARNING]
-> MCP 配对会开放相机、语音和已连接的键鼠。只在获准的设备和场景使用，先移开含有密码、私人信息或未公开资料的画面。连接信息只交给可信的私密会话。**要结束授权，请在手机点「关闭 MCP」。** 退出连接器或关闭聊天窗口仍会保留配对。
+> MCP 配对会开放相机、语音和已连接的键鼠。只在获准的设备和场景使用，先移开含有密码、私人信息或未公开资料的画面。连接信息只交给可信的私密会话。**「关闭 MCP」会停止共享并保留配对。要撤销 Tailcat 授权，请点「帮助 → 连接管理 → 移除连接」。**
 
 ## 第一次使用
 
@@ -40,7 +40,13 @@ codex mcp add fieldlens -- (Resolve-Path .\xiaozhuaji-mcp.exe).Path -capture
 | 局域网 MCP | 在可信、隔离的 Wi-Fi 内，直接使用手机显示的 Streamable HTTP 地址 | **明文 HTTP，同网段设备无需额外验证即可看画面、拍照和操作键鼠。** 不要在公共或共享网络启用，不要转发到公网。 |
 | 仅本机取景 | 只用手机拍屏 | 先关闭 MCP，再选「仅本机取景」。 |
 
-0.16.3 通过 Android Keystore 和 Windows 当前用户的 DPAPI 保护配对记录。手机退到后台会暂停共享，回到前台后可以恢复。同一 Windows 用户重新启动连接器时会尝试自动重连。关闭 MCP、更换连接模式或中继后需重新配对。不要把邀请、预览链接、配对文件或未遮挡的截图贴到 Issue。
+### 从 0.16.3 升级
+
+请覆盖安装 APK、替换 EXE 并重启连接器。两端一起更新后，0.16.3 已保存的 Tailcat 配对可继续使用。手机使用 Android Keystore，电脑使用当前 Windows 用户的 DPAPI 保护配对记录。不要把邀请、预览链接、配对文件或未遮挡的截图贴到 Issue。
+
+- **暂停共享**时点「关闭 MCP」。相机、语音和远程操作停止，蓝牙键鼠仍连接。重新开启 MCP 或从桌面重新打开应用后，原电脑可自动重连。用 `devices({})` 检查状态，再用 `live_preview` 取得新链接。
+- **撤销授权**时点「帮助 → 连接管理 → 移除连接」。即使电脑离线或 MCP 已关闭，也能让旧电脑和旧邀请立即失去访问权限。连接器收到通知后会删除配对并停止重试。再次连接需要新邀请。
+- 切换到局域网会保留 Tailcat 配对。更换中继前请先移除原连接。局域网共享需单独点「关闭 MCP」停止。
 
 ## 工具和示例
 
@@ -82,7 +88,13 @@ python -B tests/hid.py
 node --test tests/preview_reconnect.cjs
 ```
 
-如需制作试用包，在同级目录构建同版本的 [xiaozhuaji-mcp](https://github.com/ifmew/mewlens-mcp/tree/v0.16.3)，再运行 `python -B tools/package_trial.py --connector ..\xiaozhuaji-mcp\dist\xiaozhuaji-mcp.exe`。请使用这个入口打包 Android 和 Windows 两端。
+如需制作试用包，在同级目录构建同版本的 [xiaozhuaji-mcp](https://github.com/ifmew/mewlens-mcp/tree/v0.16.4)，再运行 `python -B tools/package_trial.py --connector ..\xiaozhuaji-mcp\dist\xiaozhuaji-mcp.exe`。请使用这个入口打包 Android 和 Windows 两端。
+
+## GitHub Actions
+
+[Build](https://github.com/ifmew/mewlens/actions/workflows/build.yml) 在推送到 `main`、向 `main` 提交 PR、推送版本标签或手动运行时检查源码和 Git 历史，运行离线测试，并用 `.\tools\build.ps1 -NoDeploy -Unsigned` 构建四种架构。可从运行页面下载 `android-unsigned`，保留 7 天。该 APK 尚未签名，不能直接安装。
+
+发布时先公开[同版本的 Windows 连接器](https://github.com/ifmew/mewlens-mcp/releases)，再推送与 `versionName` 一致的 `v` 标签。工作流校验连接器后创建预发布草稿。维护者核对云端产物，在本机签名、验证证书并运行打包脚本，复核后再附加文件并公开。签名私钥和口令只保存在本机。
 
 ## 许可
 

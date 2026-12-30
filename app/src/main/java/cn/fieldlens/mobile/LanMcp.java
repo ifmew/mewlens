@@ -89,7 +89,7 @@ final class LanMcp implements Runnable {
         if(tail!=null){
             network=null;address=null;listener=null;
             authority=TailLink.AUTHORITY;
-            new Thread(this,"FieldLens-Tailcat").start();
+            tail.attach(this);
             return;
         }
         Network selected=null;
@@ -147,7 +147,7 @@ final class LanMcp implements Runnable {
         main.post(clearInputs);
         VoiceSession session=viewer();
         if(session!=null)session.close();
-        if(tail!=null)tail.close();
+        if(tail!=null)tail.detach(this);
         else{
             try{ manager.unregisterNetworkCallback(changes); }catch(IllegalArgumentException ignored){}
             try{ listener.close(); }catch(IOException ignored){}
@@ -159,27 +159,38 @@ final class LanMcp implements Runnable {
 
     @Override public void run(){
         try{
-            while(active()){
-                Socket socket = tail==null?listener.accept():tail.accept();
-                synchronized(this){
-                    if(closed || clients.size()>=4 || tail==null && !DirectAccess.allows(address.getAddress(),address.getPrefixLength(),socket.getInetAddress())){
-                        socket.close();
-                        continue;
-                    }
-                    clients.add(socket);
-                    workers.execute(() -> serve(socket));
-                }
-            }
+            while(active())dispatch(listener.accept());
         }catch(IOException ignored){}finally{ stop(); }
     }
+    synchronized void dispatch(Socket socket){
+        if(closed || clients.size()>=4 || tail!=null && !tail.active() ||
+                tail==null && !DirectAccess.allows(address.getAddress(),address.getPrefixLength(),socket.getInetAddress())){
+            try{socket.close();}catch(IOException ignored){}
+            return;
+        }
+        clients.add(socket);
+        workers.execute(() -> serve(socket));
+    }
 
-    private static String line(InputStream in) throws IOException {
+    static String line(InputStream in) throws IOException {
         StringBuilder s = new StringBuilder();
         while(s.length()<4096){
             int b=in.read();
             if(b<0) throw new EOFException();
             if(b=='\n') return s.toString().trim();
             s.append((char)b);
+        }
+        throw new IOException();
+    }
+
+    static Map<String,String> headers(InputStream in) throws IOException {
+        Map<String,String> headers=new HashMap<>();
+        for(int i=0;i<48;i++){
+            String h=line(in);
+            if(h.isEmpty())return headers;
+            int colon=h.indexOf(':');
+            if(colon<1 || headers.put(h.substring(0,colon).toLowerCase(Locale.ROOT),h.substring(colon+1).trim())!=null)
+                throw new IOException();
         }
         throw new IOException();
     }
@@ -199,15 +210,7 @@ final class LanMcp implements Runnable {
             BufferedInputStream in=new BufferedInputStream(client.getInputStream());
             OutputStream out=client.getOutputStream();
             String[] request=line(in).split(" ");
-            Map<String,String> headers=new HashMap<>();
-            for(int i=0; i<48; i++){
-                String h=line(in);
-                if(h.isEmpty()) break;
-                int colon=h.indexOf(':');
-                if(colon<1 || headers.put(h.substring(0,colon).toLowerCase(Locale.ROOT),h.substring(colon+1).trim())!=null)
-                    throw new IOException();
-                if(i==47) throw new IOException();
-            }
+            Map<String,String> headers=headers(in);
             boolean voice=request.length==3 && "POST".equals(request[0]) && (preview.path+"voice").equals(request[1]);
             String origin=headers.get("origin");
             if(!authority.equals(headers.get("host")) || origin!=null && !(voice && origin.equals("http://"+authority))){
@@ -425,7 +428,7 @@ final class LanMcp implements Runnable {
                 String requested=args.optString("protocolVersion");
                 String version=Arrays.asList("2025-11-25","2025-06-18","2025-03-26").contains(requested)?requested:"2025-11-25";
                 result.put("protocolVersion",version).put("capabilities",new JSONObject().put("tools",new JSONObject()))
-                    .put("serverInfo",new JSONObject().put("name",tail==null?"FieldLens LAN":"FieldLens Tailcat").put("title",appName).put("version","0.16.1"))
+                    .put("serverInfo",new JSONObject().put("name",tail==null?"FieldLens LAN":"FieldLens Tailcat").put("title",appName).put("version","0.16.4"))
                     .put("instructions","先调用 devices，设备 ID 为 phone。用 act_and_observe 操作键鼠，keyboard 就绪才可发按键或文本。观察失败先拍照核对，勿重发。可信电脑可直接 speak、listen。持续通话先 call，若 pending 则等手机接听，后续传 call_id，结束用 hangup。");
                 break;
             case "ping": break;

@@ -17,7 +17,7 @@ import (
 	"tailscale.com/types/logger"
 )
 
-// Two missed 15 s heartbeats change only the UI. A network outage must
+// Missing heartbeats for 35 s changes only the UI. A network outage must
 // never revoke a grant or allow a second client to take it over.
 const reconnectAfter = 35 * time.Second
 

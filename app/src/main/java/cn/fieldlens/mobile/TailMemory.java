@@ -15,9 +15,10 @@ import javax.crypto.spec.GCMParameterSpec;
 final class TailMemory {
     private static final String ALIAS="fieldlens.tailcat.v1";
     private static final int IV=12;
-    private final AtomicFile file;
+    private final AtomicFile file,removed;
     TailMemory(Context context){
         file=new AtomicFile(new File(context.getNoBackupFilesDir(),"tailcat.v1"));
+        removed=new AtomicFile(new File(context.getNoBackupFilesDir(),"tailcat.removed.v1"));
     }
     private static KeyStore store() throws GeneralSecurityException,IOException {
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");
@@ -34,7 +35,11 @@ final class TailMemory {
             .setKeySize(256).build());
         return generator.generateKey();
     }
-    byte[] read() throws IOException {
+    boolean present(){return file.getBaseFile().exists();}
+    boolean pendingRemoval(){return removed.getBaseFile().exists();}
+    byte[] read() throws IOException {return read(file);}
+    byte[] removalNotice() throws IOException {return read(removed);}
+    private byte[] read(AtomicFile file) throws IOException {
         if(!file.getBaseFile().exists())return null;
         try{
             byte[] data=file.readFully();
@@ -44,7 +49,7 @@ final class TailMemory {
             return cipher.doFinal(data,IV,data.length-IV);
         }catch(GeneralSecurityException|RuntimeException e){throw new IOException("无法读取本机配对");}
     }
-    void write(byte[] state) throws IOException {
+    synchronized void write(byte[] state) throws IOException {
         if(state==null || state.length==0)throw new IOException("未生成配对信息");
         FileOutputStream out=null;
         try{
@@ -67,8 +72,19 @@ final class TailMemory {
             if(out!=null)file.failWrite(out);
         }
     }
-    void forget(){
+    // Stop the old listener and serialize with its final pin write first.
+    // Rename on the same filesystem so even a process kill cannot leave an
+    // active grant and a removal notice for it. The one pending notice can
+    // only be opened by the status responder, never by the MCP listener.
+    synchronized void remove() throws IOException {
+        if(present() && !file.getBaseFile().renameTo(removed.getBaseFile())){
+            throw new IOException("无法移除连接，请检查手机存储后重试");
+        }
         file.delete();
+    }
+    synchronized void acknowledged(){
+        removed.delete();
+        if(present())return;
         try{store().deleteEntry(ALIAS);}catch(GeneralSecurityException|IOException|RuntimeException ignored){}
     }
 }
