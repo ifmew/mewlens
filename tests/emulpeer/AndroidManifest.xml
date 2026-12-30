@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.fieldlens.fixture.stick">
+  <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+  <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
+  <application android:label="EmulStick fixture" android:allowBackup="false">
+    <activity android:name="cn.fieldlens.fixture.StickPeer" android:exported="true"/>
+  </application>
+</manifest>

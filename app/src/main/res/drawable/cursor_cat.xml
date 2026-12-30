@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 猫耳光标-湖青.png 的 1254 × 1254 原稿居中，四边各留 18dp 给系统蒙版和动效。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1881" android:viewportHeight="1881">
+    <group android:translateX="313.5" android:translateY="313.5">
+        <path android:fillColor="#D5F1EA" android:fillType="evenOdd"
+            android:pathData="M254.5,238 C253,209 279,192 306,209
+                L514,360 Q521,365 528,360 L612,299 C628,288 646,293 651,315
+                L677,437 Q678,444 684,448 L965,644 C998,667 985,712 949,717
+                L720,747 Q716,747.5 719,751 L854,934 C878,966 870,1002 839,1024
+                L791,1058 C762,1079 727,1075 705,1046 L531,818 Q529,815 526,818
+                L349,952 C322,970 290,955 288.5,921 Z
+                M396,407 C415,414 421,445 410,476 C399,508 375,529 356.5,522
+                C337,515 332,484 343,452 C354,420 377,400 396,407 Z
+                M559,462.5 C578,469 584,500 573,532 C562,564 538,585 519,578
+                C500,571 494,540 505,508 C516,476 540,456 559,462.5 Z"/>
+    </group>
+</vector>

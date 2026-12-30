@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>取景台 · 三设备实验</title>
+<style>
+* { box-sizing:border-box }
+html,body { margin:0; background:#050b12; width:100%; height:100%; overflow:hidden }
+body { display:grid; place-items:center; font-family:"Microsoft YaHei UI",system-ui,sans-serif }
+main { position:relative; width:min(100vw,177.7777778vh); aspect-ratio:16/9; container-type:inline-size }
+canvas { display:block; width:100%; height:100% }
+button { position:absolute; left:34.375%; width:31.25%; top:75.555556%; height:11.296296%; border:0;
+  border-radius:1.2cqw; background:#6ce6c1; color:#082923; font:700 2.25cqw "Microsoft YaHei UI",system-ui,sans-serif;
+  letter-spacing:.08em; cursor:pointer; outline-offset:.3cqw; touch-action:manipulation }
+button:hover { background:#94f6d8 }
+button.wait { background:#26544f; color:#bffaea }
+button:focus-visible { outline:.2cqw solid white }
+</style>
+</head>
+<body>
+<main>
+<canvas width="1920" height="1080" aria-label="从三个选项中找出和目标相同的四位数"></canvas>
+<button type="button">开始实验</button>
+</main>
+<script>
+'use strict';
+(() => {
+  const c = document.querySelector('canvas').getContext('2d');
+  const pad = document.querySelector('button');
+  const mint = '#70ebc6', ink = '#f2f7fc', muted = '#a5b9d0';
+  const centers = [416,960,1504];
+  let run = 0, round = 0, stage = 0, target = '', options = [], paused = false;
+  const random = n => Math.floor(crypto.getRandomValues(new Uint32Array(1))[0] * n / 4294967296);
+  function box(x,y,w,h,r,fill,stroke=null) {
+    c.beginPath(); c.roundRect(x,y,w,h,r); c.fillStyle = fill; c.fill();
+    if (stroke) { c.lineWidth=6; c.strokeStyle=stroke; c.stroke(); }
+  }
+  function text(s,x,y,sz,color=ink,weight=600,align='center',font='"Microsoft YaHei UI",system-ui,sans-serif') {
+    c.fillStyle=color; c.font=weight+' '+sz+'px '+font;
+    c.textAlign=align; c.textBaseline='middle'; c.fillText(s,x,y);
+  }
+  function digits(s,x,y) {
+    // Same size and spacing in all four slots. No hidden answer in the marks.
+    for (let k=0;k<4;k++) text(s[k],x-147+k*98,y,142,ink,700,'center','Consolas,"Courier New",monospace');
+  }
+  function challenge() {
+    stage = 0;
+    target = String(1000+random(9000));
+    options = [target];
+    while (options.length < 3) {
+      const d = target.split('');
+      const a=random(4), b=(a+1+random(3))%4;
+      for (const j of [a,b]) d[j]=String((Number(d[j])+1+random(9))%10);
+      if (!options.includes(d.join(''))) options.push(d.join(''));
+    }
+    for (let i=2;i>0;i--) {
+      const j=random(i+1);
+      [options[i],options[j]]=[options[j],options[i]];
+    }
+  }
+  function marks() {
+    c.fillStyle='#ff38da';
+    for (const x of [76,1844]) for (const y of [76,1004]) c.fillRect(x-32,y-32,64,64);
+    const data = '10110100'+run.toString(2).padStart(16,'0')+round.toString(2).padStart(2,'0')+stage.toString(2).padStart(3,'0');
+    let check=17;
+    for (const bit of data) check=(check*3+Number(bit))%127;
+    const row=data+check.toString(2).padStart(7,'0');
+    for (let i=0;i<36;i++) {
+      c.fillStyle=row[i]==='1'?'#23e1ff':'#ffae23';
+      c.fillRect(244+i*40,76,32,36);
+    }
+  }
+  const focused=()=>document.hasFocus() && !document.hidden && pad.matches(':hover');
+  function paint() {
+    const started=round>0, done=stage>=4, active=started && focused() && !paused;
+    c.fillStyle='#0c1622'; c.fillRect(0,0,1920,1080);
+    if (active) marks();
+    else {
+      text('取景台     /     三设备实验',160,99,34,mint,700,'left');
+      text('F11  全屏',1760,99,32,muted,500,'right');
+    }
+    const status=paused?'实验已暂停':!started?'找出相同的四位数':stage===4?'全部通过':stage===5?'选项不符，实验结束':'第 '+round+' / 3 轮    ·    找出相同的四位数';
+    text(status,960,205,46,stage===5?'#ffaca4':mint);
+    if (started) digits(target,960,345);
+    else text('请先全屏，再点击下方按钮',960,345,68,ink);
+    for (let i=0;i<3;i++) {
+      const x=centers[i], selected=stage===i+1, final=done && options[i]===target;
+      box(x-247,470,494,286,25,'#182938',selected||final?mint:'#304459');
+      text(['←    左','↑    中','→    右'][i]+(selected?'    已选':final?'    正解':''),x,536,38,selected||final?mint:muted);
+      if (started) digits(options[i],x,655);
+      else text(['手机拍照','台式机识别','蓝牙键鼠提交'][i],x,651,46,ink);
+    }
+    const restart=done || paused;
+    pad.classList.toggle('wait',active && stage===0);
+    pad.textContent=restart?'重新开始':!started?'开始实验':stage?'确认选择':'等待选择';
+    text(!started?'点击后让鼠标停在按钮上，保持此页在前台':paused?'鼠标已移开或页面失焦，请重新开始':
+         done?'请保留结果画面，等待手机回拍':round===1?'让鼠标停在按钮上，等待手机操作':'上一轮已通过    ·    请保持鼠标位置',960,997,32,muted,500);
+  }
+  function pause() {
+    if (round>0) paused=true;
+    paint();
+  }
+  window.addEventListener('blur',pause);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
+  pad.addEventListener('mouseleave',pause);
+  pad.addEventListener('mouseenter',paint);
+  window.addEventListener('focus',paint);
+  document.addEventListener('keydown',e=>{
+    const k=['ArrowLeft','ArrowUp','ArrowRight'].indexOf(e.key)+1;
+    if (!k || !round || paused || stage || !focused() || e.repeat || !e.isTrusted) return;
+    e.preventDefault(); stage=k; paint();
+  });
+  pad.addEventListener('click',e=>{
+    if (!e.isTrusted || !e.detail || !focused() || e.button!==0) return;
+    if (!round || paused || stage>=4) {
+      run=1+random(65535); round=1; paused=false; challenge();
+    } else if (stage) {
+      if (target!==options[stage-1]) stage=5;
+      else if (round===3) stage=4;
+      else {round++;challenge();}
+    }
+    paint();
+  });
+  paint();
+})();
+</script>
+</body>
+</html>

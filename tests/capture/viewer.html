@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>1,000 行采集核对 · 小爪机</title>
+<style>
+* { box-sizing:border-box }
+:root { color-scheme:dark; --accent:#6ee2c6; --muted:#a0b2c2 }
+body { margin:0; background:#111820; color:#eef4fa; font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif }
+main { max-width:1760px; padding:0 3vw 36px; margin:auto }
+a { color:var(--accent); text-underline-offset:4px }
+header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; padding:24px 0 16px; gap:10px }
+h1 { font:600 clamp(20px,2vw,30px)/1.5 Consolas,monospace; margin:0 }
+p { margin:4px 0; color:var(--muted) }
+nav,form,section { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center }
+nav { font-size:14px }
+section { justify-content:space-between; background:#202c38; padding:12px 16px; border-radius:10px 10px 0 0 }
+input,button { background:#121c26; color:#f4fcff; border:1px solid #526572; border-radius:6px; padding:7px 12px; font:inherit }
+input { width:92px; margin-left:8px }
+button { cursor:pointer }
+button[type=submit] { background:var(--accent); color:#10392e; font-weight:600; border-color:var(--accent) }
+button:hover { border-color:white }
+output { font-variant-numeric:tabular-nums; color:var(--accent) }
+#view { height:clamp(360px,70vh,1150px); overflow:auto; background:#1e2025; border-radius:0 0 10px 10px; scrollbar-color:#566775 #18232b }
+#pages { position:relative; width:1664px }
+#pages.fit { width:100% }
+img { display:block; width:100%; height:auto; cursor:crosshair }
+#marker { position:absolute; height:0.1%; width:100%; box-shadow:inset 4px 0 var(--accent); background:#6ee2c61a; pointer-events:none }
+small { display:block; color:var(--muted); margin-top:12px }
+@media(max-width:650px){ section,form { gap:8px } section {padding:10px} input,button{ padding:5px 8px } }
+</style>
+<main>
+<header>
+<div><h1>CaptureExample.java</h1><p>小爪机 0.15.0　·　JVM 模拟样本　·　1,000 行全部通过像素比对</p></div>
+<nav><a href="CaptureExample.java">原文</a><a href="lines.csv">来源索引</a><a href="long.png">整张 PNG</a><a href="speeds.csv">速度对照</a><a href="report.json">测试报告</a></nav>
+</header>
+<section>
+<form id="controls">
+<label>行号<input type="number" id="line" min="1" max="1000" required value="1"></label>
+<button type="submit">定位</button>
+<button type="button" id="previous">上一行</button><button type="button" id="next">下一行</button>
+<button type="button" id="zoom">适应宽度</button>
+</form>
+<output id="source" aria-live="polite"></output>
+</section>
+<div id="view" tabindex="0" aria-label="代码长图，可滚动或点选行">
+<div id="pages"><div id="marker"></div></div>
+</div>
+<small>点击任意一行可查看源帧。横向滚动可核对右侧文字。图像按 240 行分块，图中位置以校正后的编辑区为准。</small>
+</main>
+<script>
+'use strict';
+const frames = __FRAMES__;
+const byId = name => document.getElementById(name);
+const view=byId('view'), pages=byId('pages'), number=byId('line');
+for(let i=1; i<=1000; i+=240){
+    const img=document.createElement('img');
+    img.width=1664; img.height=Math.min(240,1001-i)*30;
+    img.alt='第 '+i+' 至 '+Math.min(1000,i+239)+' 行';
+    img.src='lines-'+i+'.png'; pages.append(img);
+}
+function select(value, center=true){
+    const n=Math.max(1,Math.min(1000,Math.round(value)||1));
+    number.value=n;
+    const [frame,y] = frames[n-1];
+    byId('source').textContent='第 '+n+' 行　·　源帧 '+frame+'　·　编辑区 Y = '+y+' px';
+    byId('marker').style.top=(n-1)/10+'%';
+    if(center)view.scrollTop=pages.clientHeight*(n-.5)/1000-view.clientHeight*.45;
+}
+byId('next').onclick=()=>select(+number.value+1);
+byId('previous').onclick=()=>select(+number.value-1);
+byId('controls').onsubmit=e=>{e.preventDefault(); select(+number.value)};
+byId('zoom').onclick=e=>{
+    e.currentTarget.textContent=pages.classList.toggle('fit')?'原始尺寸':'适应宽度';
+    select(+number.value);
+};
+pages.onclick=e=>select(1+Math.floor((e.clientY-pages.getBoundingClientRect().top)*1000/pages.clientHeight),false);
+select(1);
+</script>
+</html>

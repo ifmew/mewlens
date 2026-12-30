@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">小爪机</string>
+    <color name="launcher_background">#3C8381</color>
+    <string name="agent_prompt">请为当前 Agent 添加%1$s MCP 服务 fieldlens（Streamable HTTP）。\n%2$s\n同名服务只更新地址。请刷新工具，仅调用 devices()，报告 phone 的 online、sharing、camera、pointer 和 keyboard。未就绪时请说明下一步。</string>
+    <style name="FieldTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0D131A</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#68E3C2</item>
+        <item name="android:statusBarColor">#0D131A</item>
+        <item name="android:navigationBarColor">#0D131A</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

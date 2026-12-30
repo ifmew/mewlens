@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.fieldlens.fixture">
+  <application android:label="LensPeer Test" android:allowBackup="false">
+    <activity android:name=".Receiver" android:exported="true"/>
+  </application>
+</manifest>

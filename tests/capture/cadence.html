@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小爪机 · 1080p 采集与百倍预算</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f4;color:#163340;font:16px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1030px;margin:auto;padding:26px 28px}header{display:flex;justify-content:space-between;color:#48616b;font-size:14px;gap:10px}h1,h2,h3{line-height:1.32;margin:0;text-wrap:balance}
+h1{font-size:clamp(29px,4vw,44px);margin-top:26px}h2{font-size:24px}h3{font-size:18px}p{margin:.65em 0 0;text-wrap:pretty}section{padding:27px 0;border-bottom:1px solid #c3d1d1}
+a{color:#00645c;text-underline-offset:.25em}small,.note{font-size:14px;color:#516b75}.main{margin-top:24px;background:#102f3d;color:#edf6f5;padding:22px 26px;border-radius:13px}
+.main small,.main .note{color:#bcd5d5}.grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}.hero{display:flex;gap:10px 18px;flex-wrap:wrap;align-items:baseline}
+.hero b{font-size:42px;line-height:1.3;font-weight:650;color:#93e5c8}.hero span{font-size:22px;color:#ffcf8d}.main p{margin-top:7px}.main hr{margin:16px 0;border:0;border-top:1px solid #30515e}
+fieldset{display:flex;gap:12px 20px;flex-wrap:wrap;border:0;padding:0;margin:14px 0;}label{display:flex;gap:8px;align-items:center;font-size:15px}
+select,input,button{font:inherit;color:inherit;background:white;border:1px solid #adc2c3;border-radius:6px;padding:6px 10px}input[type=number]{width:7em}input[type=checkbox]{accent-color:#007263;width:19px;height:19px}
+select,button{cursor:pointer}button:hover{background:#e5f4eb}output{font-weight:600;color:#007162}.bad{color:#a04421}
+.chart{display:grid;grid-template-columns:138px 1fr 93px;gap:12px 10px;align-items:center;margin:22px 0 15px;font-size:15px}.bar{height:18px;position:relative;background:#dae5e5;border-radius:2px}
+.bar:after{content:"";position:absolute;top:-5px;bottom:-5px;width:2px;background:#9c4517;left:50%}
+.bar b{display:block;height:100%;background:#197c72;border-radius:2px}.bar.dim b{background:#69838f}.num{text-align:right}.table{overflow:auto}table{border-collapse:collapse;width:100%;font-size:15px;white-space:nowrap;margin:14px 0}
+th,td{text-align:right;padding:9px 10px;border-bottom:1px solid #cfddda}th{color:#486775;font-size:14px}th:first-child,td:first-child{text-align:left;padding-left:0}
+tr.pick{font-weight:600;color:#046457;background:#e4f3eb}summary{cursor:pointer;color:#00645c;padding:14px 0}img{max-width:100%;height:auto;display:block}
+footer{padding:20px 0 35px;font-size:14px}footer a{display:inline-block;margin:0 14px 6px 0}
+@media(max-width:675px){main{padding:18px 16px}.grid{grid-template-columns:1fr;gap:18px}.main{padding:17px}header{font-size:12px}.chart{grid-template-columns:100px 1fr 78px;font-size:13px}.hero b{font-size:32px}.hero span{font-size:18px}.hero{gap:4px 12px}h1{font-size:29px}h2{font-size:22px}fieldset{gap:9px}}
+</style>
+</head>
+<body>
+<main>
+<header><b>小爪机　FieldLens</b><span>0.15.2　/　1080p 模拟报告</span></header>
+<h1>每屏都需要等第二帧吗？</h1>
+<p>普通编辑器保留双帧。模拟展示端在每页加入页号与内容校验，只有读回内容一致才允许单帧通过。下方按 7,796 份文件、25 小时估算基线比较，目标为 15 分钟。</p>
+<div class="main">
+<div class="grid">
+<div><small>现有 App　·　安卓模拟器计时外推</small><div class="hero"><b id="appX"></b><span id="appT"></span></div><p class="note" id="appHint"></p></div>
+<div><small>预载展示实验　·　桌面计时与队列推演</small><div class="hero"><b id="labX"></b><span id="labT"></span></div><p class="note" id="labHint"></p></div>
+</div><hr><p id="verdict" aria-live="polite"></p>
+</div>
+<section>
+<h2>现场条件会怎样影响结果？</h2>
+<fieldset>
+<label>模拟取景 <select id="fps"><option value="30">30 fps</option><option value="60" selected>60 fps</option></select></label>
+<label>App 每次额外换文件等待 <input type="number" id="extra" min="0" max="60000" value="0"> ms</label>
+<button id="example">试算 250 ms</button>
+</fieldset>
+<fieldset>
+<label>展示端反馈 <select id="latency"><option>0</option><option selected>5</option><option>8</option><option>12</option><option>20</option></select> ms</label>
+<label>待写帧与写入任务 <select id="pool"><option value="11">1 帧 / 1 个</option><option value="41">4 帧 / 1 个</option><option value="42" selected>4 帧 / 2 个</option></select></label>
+<label><input type="checkbox" id="prefetch" checked>预载下一组</label>
+</fieldset>
+<div class="chart" id="chart"></div>
+<p class="note">竖线对应 15 分钟。展示实验采用轻扰动和 8 次故障。反馈时间指通过检查到下一页可显示的额外延迟。30 fps 只推演 5 ms 和 4 帧双写入。所有计算均包含本地收尾。复核原文和跨网传输另计。</p>
+</section>
+<section>
+<h2>同一批 50 份文件的 Android 实测</h2>
+<p>7,430 行，48 行一屏，字号 14 px，行高 18 px。切换计至下一份首屏确认。首屏复用仍需要独立的新曝光，后续各屏保留两次检查。</p>
+<div class="table"><table><thead><tr><th>模拟条件</th><th>新取帧</th><th>切换 P50</th><th>切换 P95</th><th>总用时</th></tr></thead><tbody id="measured"></tbody></table></div>
+<p class="note">每批提交 196 张有效画面。复用时另有 50 张已收到的普通全图。实际 IDE 导航、Agent 和 K40 相机没有参与。</p>
+</section>
+<section>
+<h2>去掉第二帧，哪些错会漏掉？</h2>
+<div class="table"><table><thead><tr><th>连续排版策略</th><th>取帧</th><th>复核页</th><th>拦住异常</th><th>错误行</th></tr></thead><tbody id="checks"></tbody></table></div>
+<p>每 10 份文件连续排版，每份增加一行边界，共 181 页。抽检漏掉句点、数字、正文撕裂与整行正文缺失。模拟校验条在正文上方，包含页号和整页 CRC32。识别器只支持已校准等宽 ASCII，不能据此推断实拍中文源码质量。</p>
+<details><summary>查看带校验条的合成输入</summary><a href="sample.png"><img src="sample.png" alt="包含校验条、文件名行和完整行号的模拟输入"></a></details>
+</section>
+<footer>
+<a href="android.csv">逐文件计时</a><a href="batches.csv">批次统计</a><a href="stream.csv">连续排版</a><a href="exposures.csv">异常逐页记录</a><a href="timing.csv">逐帧计时</a><a href="projections.csv">推演明细</a><a href="report.json">完整数据</a>
+<p class="note">模拟展示端与预载模型未装入 APK。使用 60 fps 需要手机实际输出满足条件，两个写入任务的并发效果未经真机验证。</p>
+</footer>
+<script>
+const data=/*DATA*/, el=id=>document.getElementById(id), value=id=>Number(el(id).value);
+const f=(v,n=2)=>Number(v).toFixed(n);
+const q=(id,text)=>el(id).textContent=text;
+const labels={bigDual30:"30 fps · 常规",bigFast30:"30 fps · 首屏复用",bigDual60:"60 fps · 常规",bigFast60:"60 fps · 首屏复用",bigFastWait:"60 fps · 复用 + 250 ms"};
+for(const [key,label] of Object.entries(labels)){
+ const row=el("measured").insertRow(),r=data.batches[key];
+ for(const v of [label,r.samples,r.switch_median_ms+" ms",r.switch_p95_ms+" ms",f(r.wall_ms/1000,3)+" 秒"])row.insertCell().textContent=v;
+ row.dataset.key=key;
+}
+const names={"dual-0-fault":"逐页双帧","risk-0-fault":"按行号、接缝与周期抽检","checked-0-fault":"逐页校验 · 清晰","checked-1-fault":"逐页校验 · 轻扰动"};
+for(const r of data.trials.filter(v=>v.run===1 && names[v.mode])){
+ const row=el("checks").insertRow();
+ if(r.missed)row.className="bad";
+ for(const v of [names[r.mode],r.exposures,r.multi,r.recovered+" / "+r.damaged,r.bad_lines])row.insertCell().textContent=v;
+}
+function render(){
+ const fps=value("fps"),extra=Math.min(60000,Math.max(0,value("extra")||0));
+ if(fps===30){el("latency").value=5;el("pool").value=42}
+ el("latency").disabled=fps===30;el("pool").disabled=fps===30 || value("latency")!==5;
+ if(value("latency")!==5)el("pool").value=42;
+ const app=data.batches["bigFast"+fps],total=app.minutes+extra*7795/60000;
+ q("appX",f(1500/total,1)+" 倍");q("appT",f(total)+" 分钟");
+ q("appHint",fps+" fps，平均切换至新首屏 "+f(app.switch_ms+extra,1)+" ms。含文件读取、核对照片和本地留存。");
+ for(const row of el("measured").rows)row.className=row.dataset.key===app.key?"pick":"";
+ const plans=(mode,pool=value("pool"))=>data.budget.filter(r=>r.mode===mode && r.fps===fps && r.feedback_ms===value("latency") && r.writers+10*r.slots===pool);
+ const results=plans("checked-1-fault");
+ const sorted=(a,key)=>a.map(r=>r[key]).sort((a,b)=>a-b);
+ const b=sorted(results,el("prefetch").checked?"prefetch_min":"minutes"),mid=b[1];
+ q("labX",f(1500/mid,1)+" 倍");q("labT",f(mid)+" 分钟");
+ q("labHint","三轮轻扰动推演 "+f(b[0])+" 至 "+f(b[2])+" 分钟。"+(el("prefetch").checked?"下一组准备占用上一组空闲时间。":"每组开始前单独准备。"));
+ q("verdict","App 离目标还需提速 "+f(total/15)+" 倍。展示实验中位数"+(mid<=15?"剩余 ":"超出 ")+f(Math.abs(15-mid)*60,1)+" 秒。"+(b[2]>15?"至少一轮超出预算。":"仅代表设定条件下的时间预算。"));
+ el("chart").replaceChildren();
+ const add=(name,n,dim)=>{
+  const label=document.createElement("span"),bar=document.createElement("span"),part=document.createElement("b"),num=document.createElement("span");
+  label.textContent=name;bar.className="bar"+(dim?" dim":"");part.style.width=Math.min(100,100*n/30)+"%";bar.append(part);
+  num.textContent=f(n)+" 分";num.className="num";el("chart").append(label,bar,num);
+ };
+ add("清晰 · 含故障",sorted(plans("checked-0-fault"),el("prefetch").checked?"prefetch_min":"minutes")[1],true);
+ add("轻扰动 · 串行准备",sorted(results,"minutes")[1],el("prefetch").checked);
+ add("轻扰动 · 预载",sorted(results,"prefetch_min")[1],!el("prefetch").checked);
+}
+for(const i of document.querySelectorAll("select,input"))i.oninput=render;
+el("example").onclick=()=>{el("extra").value=250;render()};
+el("extra").onchange=()=>{el("extra").value=Math.min(60000,Math.max(0,value("extra")||0));render()};
+render();
+</script>
+</main>
+</body>
+</html>

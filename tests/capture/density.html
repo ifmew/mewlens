@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小爪机 · 1080p 采集模拟</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#142e35;background:#f5f6f2;font:16px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,header{max-width:1070px;margin:auto;padding:32px 32px 0}header{display:flex;align-items:center;justify-content:space-between;font-size:14px;line-height:1.4;color:#426367}
+a{color:#006c65;text-underline-offset:.24em}h1,h2,h3,p{margin:0}h1{font-size:clamp(27px,4vw,44px);line-height:1.28;letter-spacing:-.02em}
+h2{font-size:24px;margin:0 0 .35em}h3{font-size:17px}p{margin-top:.55em}small,.muted{color:#4c686c;font-size:14px}
+section{padding:32px 0;border-bottom:1px solid #c9d5d1}.result{background:#122f37;color:#f1faf7;margin-top:24px;padding:26px 28px;border-radius:14px}
+.result p,.result small{color:#bfdbd7}.stats{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:18px;margin-bottom:24px}
+.stats strong{display:block;color:#99e8d1;font-size:clamp(27px,5vw,49px);font-weight:600;line-height:1.32}
+#bar{background:#193c43;height:14px;display:flex;overflow:hidden;border-radius:5px}
+#bar span:nth-child(1){background:#f6bd76}#bar span:nth-child(2){background:#64d3b3}#bar span:nth-child(3){background:#9ebfea}
+#parts{display:flex;flex-wrap:wrap;gap:4px 24px;margin:8px 0 12px;font-size:14px}
+#parts span:nth-child(1){color:#ffce95}#parts span:nth-child(2){color:#99e8d1}#parts span:nth-child(3){color:#bcdaff}
+label{display:inline-flex;align-items:center;gap:10px;margin:12px 8px 6px 0}
+input,select,button{font:inherit;color:inherit;background:white;border:1px solid #b4c4c0;border-radius:7px;padding:.3em .65em}
+input{width:7em;text-align:right}select,button{cursor:pointer}button:hover,button[aria-pressed=true]{background:#e0f4ed;color:#005f53;border-color:#1b7865}
+.quick{display:inline-flex;flex-wrap:wrap;gap:6px;font-size:14px}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:15px;margin:14px 0}
+.scroll{overflow-x:auto}td,th{text-align:right;padding:10px 12px;border-bottom:1px solid #d5dfda}th{font-size:14px;color:#4b676b;font-weight:600}
+td:first-child,th:first-child{text-align:left;padding-left:2px}tr.pick{color:#006956;background:#e1f2ea;font-weight:600}
+.speed{display:block;background:#d7e2de;border-radius:2px;width:110px}i{display:block;height:8px;background:#558484;border-radius:2px}.pick i{background:#057766}
+.image{margin-top:18px;background:#212121;padding:12px;overflow:auto;border-radius:8px}img{display:block;max-width:none}
+#gate{font-weight:600;margin:8px 0;color:#007467}#gate.bad{color:#924019}
+footer{padding:28px 0 45px;font-size:14px}footer a{display:inline-block;margin:0 14px 8px 0}
+@media(max-width:690px){main,header{padding:20px 16px 0}header{font-size:12px}.result{padding:18px 14px}.stats{gap:10px;grid-template-columns:1fr 1fr}.stats div:first-child{grid-column:1/-1}section{padding:23px 0}h2{font-size:21px}td,th{padding:9px 8px}}
+h1,h2{ text-wrap:balance }
+p{ text-wrap:pretty }
+@media(max-width:480px){h1{font-size:24px}}
+</style>
+</head>
+<body>
+<header><b>小爪机　FieldLens</b><span>Android 0.15.1　/　1080p 模拟</span></header>
+<main>
+<h1>每屏 48 行，距百倍还差多少？</h1>
+<p>7,796 个文件按 25 小时基线估算。15 分钟目标包含切换与收尾。模拟采用 18 像素行高、14 像素字号、6 行重叠。</p>
+<div class="result">
+<div class="stats" aria-live="polite">
+<div><small>推算总用时</small><strong id="total">—</strong></div>
+<div><small>相对 25 小时</small><strong id="speed">—</strong></div>
+<div><small>还需提速</small><strong id="gap">—</strong></div>
+</div>
+<div id="bar"><span></span><span></span><span></span></div>
+<div id="parts"><span></span><span></span><span></span></div>
+<p id="range"></p>
+</div>
+<section>
+<h2>换文件要等多久？</h2>
+<div><label>每次额外等待 <input id="delay" type="number" min="0" max="60000" step="1" value="0"> 毫秒</label>
+<div class="quick"><button data-ms="0">无额外等待</button><button data-ms="250">250 ms</button><button data-ms="500">0.5 秒</button><button data-ms="5000">5 秒</button></div></div>
+<p id="clock"></p>
+<p class="muted" id="budget"></p>
+</section>
+<section>
+<h2>同一批 50 个文件的实测时间</h2>
+<p>7,430 行合成代码，连续 49 次切换。每批均检查图块哈希、来源行序和全部输出像素。独立核验另计。</p>
+<div class="scroll"><table><thead><tr><th>模拟设置</th><th>画面</th><th>切换 P50</th><th>切换 P95</th><th>总用时</th><th>耗时对比</th></tr></thead><tbody id="timings"></tbody></table></div>
+<p class="muted">除第一行外，发送上限为每秒 20 次。切换计至新首屏确认。模拟本地文件读取、标签、核对照片和双帧确认，未经过真实 IDE 或人工看图。</p>
+</section>
+<section>
+<h2>检查字形和行距</h2>
+<p>每档用两种字体、两种主题核对可见行号、正文标点、易混字符、中文和行末。全部通过才列作候选。</p>
+<label>可用高度 <select id="height"><option>720</option><option selected>900</option><option>1000</option></select> px</label>
+<label>取景 <select id="level"><option value="0">清晰</option><option value="1" selected>轻扰动</option><option value="2">强扰动</option></select></label>
+<div class="scroll"><table><thead><tr><th>每屏行数</th><th>行高</th><th>字号</th><th>覆盖完整</th><th>探针错字</th><th>低置信</th><th>通过</th></tr></thead><tbody id="matrix"></tbody></table></div>
+<p id="gate"></p>
+<p class="muted">探针事先知道字格位置和字体。误识与低置信可能重叠。通用 OCR 与固定字体读回分别测试。</p>
+<label>900 px 输入图样 <select id="preview"></select></label>
+<div class="image"><img id="crop" alt="合成的 4 行原始取景，包含右侧标点"></div>
+<p class="muted">按原像素显示，可横向滚动查看行尾。图样固定为深色 Consolas，跟随上方的取景扰动选择。</p>
+<p id="ocr"></p>
+<h3 style="margin-top:22px">已校准等宽字体的整行读回</h3>
+<p id="readback"></p>
+<p class="muted">桌面测试固定 900 px、轻扰动和已知字格，自行识别空格与行尾。仅处理可打印 ASCII，未装入 APK，耗时未并入采集。</p>
+</section>
+<footer>
+<a href="android.csv">逐文件计时</a><a href="batches.csv">批次统计</a><a href="quality.csv">216 组画质</a><a href="holdout.csv">千行复核</a><a href="readback.csv">等宽字体整行读回</a><a href="GridSample.java">千行原文</a><a href="ocr.csv">整行 OCR 对照</a><a href="budget.csv">预算明细</a><a href="report.json">完整数据</a>
+<p class="muted">仅为受控模拟。未测 K40、EmulStick、笔记本屏幕和跨网传输，未对真实源码执行采集。</p>
+</footer>
+</main>
+<script>
+const data=/*REPORT*/,t=data.batches["big-48"],n=data.files,p=data.ideal+data.budget.extra_pages;
+const el=id=>document.getElementById(id), fmt=(v,d=1)=>v.toFixed(d);
+const labels=[["base-30","30 行 · 10 Hz · 每份试滚"],["reuse-30","30 行 · 20 px"],["reuse-36","36 行 · 17 px"],["reuse-40","40 行 · 15 px"],["reuse-48","48 行 · 12 px"],["bigCold-48","48 行 · 14 px · 每份试滚"],["big-48","48 行 · 14 px · 复用"],["bigDelay-48","48 行 · 14 px · 复用 + 250 ms"]];
+for(const [key,label] of labels){
+ const b=data.batches[key],r=el("timings").insertRow();
+ if(b===t)r.className="pick";
+ for(const v of [label,b.pages,b.switch_p50_ms+" ms",b.switch_p95_ms+" ms",fmt(b.wall_ms/1000,2)+" 秒"])r.insertCell().textContent=v;
+ const bar=document.createElement("span");bar.className="speed";bar.appendChild(document.createElement("i")).style.width=b.wall_ms/400+"%";r.insertCell().append(bar);
+}
+const buttons=[...document.querySelectorAll("[data-ms]")];
+function update(){
+ const d=Math.max(0,Math.min(60000,Number(el("delay").value)||0));
+ const sw=t.start_ms+(n-1)*(t.switch_avg_ms+d),move=(p-n)*t.step_avg_ms,tail=n*t.tail_avg_ms,total=sw+move+tail;
+ el("total").textContent=fmt(total/60000)+" 分钟";
+ el("speed").textContent=fmt(data.baseline_ms/total)+" 倍";
+ el("gap").textContent=fmt(total/data.target_ms,2)+" 倍";
+ const pieces=[sw,move,tail];
+ pieces.forEach((v,i)=>{
+   el("bar").children[i].style.width=v/total*100+"%";
+   el("parts").children[i].textContent=["首屏与切换","滚动与存图","本地收尾"][i]+" "+fmt(v/60000)+" 分";
+ });
+ const m=pages=>fmt((sw+tail+(pages-n)*t.step_avg_ms)/60000);
+ el("range").textContent="仅改变试滚次数，预计需 "+m(data.ideal)+" 至 "+m(data.ideal+n-1209)+" 分钟。未计额外补拍和传输。";
+ el("clock").textContent="从上份清单留存到下一首屏确认，模拟平均 "+fmt(t.switch_avg_ms)+" 毫秒。"+(d?"加上等待后约 "+fmt(t.switch_avg_ms+d)+" 毫秒。7,795 次额外等待共 "+fmt((n-1)*d/60000)+" 分钟。":"可加上 IDE 打开文件、网络或人工确认的额外等待。");
+ el("budget").textContent="首文件单计。含试滚预计 "+p.toLocaleString("en-US")+" 张。首屏计入切换，后续每张平均 "+fmt(t.step_avg_ms)+" 毫秒。百倍目标的每文件总预算仅 "+fmt(data.target_ms/n)+" 毫秒。";
+ buttons.forEach(b=>b.setAttribute("aria-pressed",String(Number(b.dataset.ms)===d)));
+}
+buttons.forEach(b=>b.onclick=()=>{el("delay").value=b.dataset.ms;update()});
+el("delay").oninput=update;
+el("delay").onchange=()=>{el("delay").value=Math.min(60000,Math.max(0,Number(el("delay").value)||0));update()};
+const variants=[["30-std","30 行"],["36-std","36 行"],["40-std","40 行"],["48-std","48 行 · 标准"],["48-large","48 行 · 加大"],["48-tight","48 行 · 紧排"]];
+for(const [key,name] of variants)el("preview").add(new Option(name+" / "+data.grid["109-900-"+key+"-1"].size+" px",key));
+el("preview").value="48-large";
+function quality(){
+ const h=el("height").value,level=el("level").value,sel=el("preview").value;
+ el("matrix").replaceChildren();
+ const ok=[];
+ for(const [key,label] of variants){
+  const g=data.grid["109-"+h+"-"+key+"-"+level],r=el("matrix").insertRow();
+  if(g.passed===4){r.className="pick";ok.push(label)}
+  for(const v of [label,g.pitch+" px",g.size+" px",g.complete+"/4",g.errors,g.uncertain,g.passed+"/4"])r.insertCell().textContent=v;
+ }
+ el("gate").textContent=ok.length?"通过四组检查的候选为 "+ok.join("、")+"。":"没有一档全通过。先调整对焦、取景或光线，再校验。";
+ el("gate").className=ok.length?"":"bad";
+ el("crop").src="strip-"+sel+"-"+level+".png";
+ const sample=data.ocr.find(v=>v.sample==="ocr-"+sel+"-"+level);
+ el("ocr").textContent=sample?"Windows 离线中文 OCR 对应 12 行裁片，忽略空白后的字符准确率为 "+fmt(sample.accuracy,1)+"%。仅供检查该识别器。":"该条件未产生可供 OCR 的完整裁片。";
+}
+for(const id of ["level","height","preview"])el(id).onchange=quality;
+const read=data.readback.filter(r=>r.id.startsWith("48-large-"));
+const stress=data.readback.filter(r=>r.id.startsWith("stress-"));
+const count=lines=>lines.reduce((n,r)=>n+Number(r.exact),0);
+el("readback").textContent="48 行、14 px 在四组千行 Java 测试中有 "+count(read)+"/4000 行完全一致，另测随机字符 "+count(stress)+"/640 行完全一致。";
+update();quality();
+</script>
+</body>
+</html>

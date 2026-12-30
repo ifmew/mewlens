@@ -1,0 +1,10 @@
+[
+  {"op":"assert","kind":"focus","target":"Product inventory 页 Search 左侧带橙色焦点框的输入框"},
+  {"op":"text","target":"Product inventory 页 Search 左侧带橙色焦点框的输入框","text":"Lens42"},
+  {"op":"key","key":"Enter","kind":"focus","target":"Product inventory 页 Search 左侧带橙色焦点框的输入框","after":"列表显示 Page 1 of 2 和 Depot A、Depot B","timeout":12},
+  {"op":"wait","until":"列表显示 Page 1 of 2 和 Depot A、Depot B","timeout":12},
+  {"op":"key","key":"Enter","target":"Next page 按钮有橙色焦点框","after":"Page 2 of 2 且有 Depot C，Details 按钮有橙色焦点框","timeout":12},
+  {"op":"click","target":"Details 按钮","after_kind":"dialog","after":"Depot C 弹窗","timeout":12},
+  {"op":"key","key":"Enter","kind":"dialog","target":"Depot C 弹窗","after":"页面显示 Checked Depot C","timeout":12},
+  {"op":"assert","kind":"state","target":"页面显示 Checked Depot C"}
+]

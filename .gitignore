@@ -1,0 +1,32 @@
+.local/
+.gradle/
+.idea/
+build/
+app/build/
+*.iml
+local.properties
+*.keystore
+*.jks
+*.p12
+dist/
+# Local device captures and reports
+k40-tailcat/
+/docs/k40-*
+__pycache__/
+*.pyc
+*.so
+*.exe
+
+# Local credentials, test output and development environments
+*.key
+*.pem
+*.pass
+*.cer
+*.env
+*.private.json
+*.log
+*.apk
+*.aab
+*.zip
+.venv/
+node_modules/

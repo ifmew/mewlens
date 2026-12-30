@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.fieldlens.capturetest">
+    <application android:allowBackup="false" android:label="FieldLens capture replay" />
+    <instrumentation android:name="cn.fieldlens.mobile.CaptureInstrument" android:targetPackage="cn.fieldlens.mobile" />
+    <instrumentation android:name="cn.fieldlens.mobile.DensityInstrument" android:targetPackage="cn.fieldlens.mobile" />
+</manifest>

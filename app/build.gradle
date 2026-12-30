@@ -1,0 +1,28 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+android {
+    namespace 'cn.fieldlens.mobile'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'cn.fieldlens.mobile'
+        minSdk 29
+        targetSdk 35
+        versionCode 63
+        versionName '0.16.3'
+    }
+    sourceSets.main.jniLibs.srcDirs = ["$buildDir/generated/tailcat"]
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+tasks.register("buildTailcat", Exec) {
+    workingDir rootDir
+    commandLine "pwsh", "-NoProfile", "-File", "tools/native.ps1", "-OutputDir", "$buildDir/generated/tailcat"
+    inputs.dir rootProject.file("native")
+    inputs.file rootProject.file("tools/native.ps1")
+    outputs.dir "$buildDir/generated/tailcat"
+}
+preBuild.dependsOn buildTailcat

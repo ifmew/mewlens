@@ -1,0 +1,4 @@
+[
+  {"op":"assert","kind":"focus","target":"前台记事本的空白正文编辑区"},
+  {"op":"text","target":"前台记事本的正文编辑区","text":"Lens42!","speed":"normal"}
+]
