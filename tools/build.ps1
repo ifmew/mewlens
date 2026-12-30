@@ -1,5 +1,8 @@
 # PowerShell 7. The offline build does not access Gradle, Maven or Google Play.
-param([string]$JavaHome, [string]$Sdk, [switch]$TestOnly, [switch]$NoDeploy, [string]$VoicePair, [switch]$Developer)
+param([string]$JavaHome, [string]$Sdk, [switch]$TestOnly, [switch]$NoDeploy, [string]$VoicePair, [switch]$Developer, [switch]$Unsigned)
+if ($Unsigned -and ($Developer -or $VoicePair -or !$NoDeploy)) {
+    throw 'Unsigned builds require -NoDeploy and cannot include device settings'
+}
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Set-Location (Split-Path -Parent $PSScriptRoot)
@@ -19,7 +22,8 @@ $package='cn.fieldlens.mobile'
 $source='app\src\main'
 $java="$source\java\cn\fieldlens\mobile"
 $dir=Join-Path "$root\build" ("run-"+[guid]::NewGuid().ToString("N").Substring(0,10))
-New-Item -ItemType Directory -Force -Path "$dir\test","$dir\classes","$dir\dex",'.local\sign','dist' | Out-Null
+New-Item -ItemType Directory -Force -Path "$dir\test","$dir\classes","$dir\dex",'dist' | Out-Null
+if (!$Unsigned) {New-Item -ItemType Directory -Force -Path '.local\sign' | Out-Null}
 function Invoke-BuildStep([string]$executable) {
     & $executable @args
     if($LASTEXITCODE -ne 0){throw "$executable failed with exit code $LASTEXITCODE"}
@@ -80,19 +84,24 @@ Invoke-BuildStep "$jdk\jar.exe" uf "$dir\raw.apk" -C "$dir\dex" classes.dex
 Invoke-BuildStep 'pwsh' -NoProfile -File "$PSScriptRoot\native.ps1" -OutputDir "$dir\lib"
 Invoke-BuildStep "$jdk\jar.exe" uf "$dir\raw.apk" -C "$dir" lib
 Invoke-BuildStep "$bt\zipalign.exe" -f -P 16 4 "$dir\raw.apk" "$dir\aligned.apk"
-# Separate per-workspace test certificate. Neither the key nor the password file is distributed.
-$ks="$root\.local\sign\test.p12"
-$pw="$root\.local\sign\test.pass"
-if(!(Test-Path -LiteralPath $ks)){
-    $bytes=[byte[]]::new(32)
-    [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
-    [IO.File]::WriteAllText($pw,[Convert]::ToBase64String($bytes),[Text.Encoding]::ASCII)
-    Invoke-BuildStep "$jdk\keytool.exe" '-J-Duser.language=en' -genkeypair -keystore $ks -storetype PKCS12 '-storepass:file' $pw -alias lens -keyalg RSA -keysize 3072 -validity 3650 -dname 'CN=Field Lens Local Test'
+$apk="$dir\aligned.apk"
+if (!$Unsigned) {
+    # Separate per-workspace test certificate. Neither the key nor the password file is distributed.
+    $ks="$root\.local\sign\test.p12"
+    $pw="$root\.local\sign\test.pass"
+    if(!(Test-Path -LiteralPath $ks)){
+        $bytes=[byte[]]::new(32)
+        [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+        [IO.File]::WriteAllText($pw,[Convert]::ToBase64String($bytes),[Text.Encoding]::ASCII)
+        Invoke-BuildStep "$jdk\keytool.exe" '-J-Duser.language=en' -genkeypair -keystore $ks -storetype PKCS12 '-storepass:file' $pw -alias lens -keyalg RSA -keysize 3072 -validity 3650 -dname 'CN=Field Lens Local Test'
+    }
+    $apk="$dir\release.apk"
+    Invoke-BuildStep "$jdk\java.exe" -jar "$bt\lib\apksigner.jar" sign --ks $ks --ks-key-alias lens --ks-pass "file:$pw" --v4-signing-enabled false --out $apk "$dir\aligned.apk"
 }
-$apk="$dir\release.apk"
-Invoke-BuildStep "$jdk\java.exe" -jar "$bt\lib\apksigner.jar" sign --ks $ks --ks-key-alias lens --ks-pass "file:$pw" --v4-signing-enabled false --out $apk "$dir\aligned.apk"
 Invoke-BuildStep "$bt\zipalign.exe" -c -P 16 4 $apk
-Invoke-BuildStep "$jdk\java.exe" -jar "$bt\lib\apksigner.jar" verify --verbose --print-certs $apk
+if (!$Unsigned) {
+    Invoke-BuildStep "$jdk\java.exe" -jar "$bt\lib\apksigner.jar" verify --verbose --print-certs $apk
+}
 $permissions=& "$bt\aapt2.exe" dump permissions $apk
 if($LASTEXITCODE -ne 0){throw 'Cannot inspect APK permissions'}
 $permissions
@@ -104,10 +113,16 @@ $diff=Compare-Object ($expected | ForEach-Object { "android.permission.$_" }) $d
 if($diff){throw "Unexpected APK permission list: $($diff.InputObject -join ', ')"}
 [xml]$values=Get-Content -Raw -Encoding UTF8 -LiteralPath "$source\res\values\theme.xml"
 $appName=$values.SelectSingleNode('/resources/string[@name="app_name"]').InnerText
-$leaf="$appName-$version.apk"
+$leaf=if ($Unsigned) {"xiaozhuaji-$version-unsigned.apk"} else {"$appName-$version.apk"}
 $entries=& "$jdk\jar.exe" tf $apk
 if($LASTEXITCODE -ne 0 -or ($entries -contains 'assets/workstation.cer') -ne [bool]$Developer -or
         ($entries -match '\.(p12|pass|jks|pk8)$')){throw 'Unexpected developer key material in APK'}
+if ($Unsigned) {
+    if ($entries -match '^(META-INF/.*\.(SF|RSA|DSA|EC)|assets/voice-pair)$') {throw 'Unexpected signature or pairing data'}
+    foreach ($abi in 'arm64-v8a','armeabi-v7a','x86_64','x86') {
+        if ($entries -notcontains "lib/$abi/libfieldtail.so") {throw "Missing ABI $abi"}
+    }
+}
 Copy-Item -LiteralPath $apk -Destination "$destination\$leaf" -Force
 $hash=(Get-FileHash -LiteralPath "$destination\$leaf" -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $leaf" | Set-Content -Encoding utf8NoBOM -LiteralPath "$destination\$leaf.sha256"

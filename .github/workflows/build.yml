@@ -1,0 +1,132 @@
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Check tracked files and scan Git history
+        run: |
+          python -B .github/check_sources.py
+          if ($LASTEXITCODE) { throw 'Source check failed' }
+          $zip = "$env:RUNNER_TEMP\gitleaks.zip"
+          Invoke-WebRequest 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip' -OutFile $zip -MaximumRetryCount 3
+          if ((Get-FileHash $zip).Hash -ne 'd29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e') { throw 'Incorrect scanner digest' }
+          Expand-Archive -LiteralPath $zip -DestinationPath "$env:RUNNER_TEMP\gitleaks"
+          & "$env:RUNNER_TEMP\gitleaks\gitleaks.exe" git --redact=100 --no-banner --ignore-gitleaks-allow '--log-opts=--all --full-history' .
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: native/go.sum
+      - name: Verify dependencies and test Go
+        working-directory: native
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          go mod download
+          go mod verify
+          go test -mod=readonly -count=1 ./...
+          go vet -mod=readonly ./...
+          git diff --exit-code -- go.mod go.sum
+      - name: Prepare offline test dependencies
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install --disable-pip-version-check -r desktop/pilot/requirements.txt
+          npm install --prefix "$env:RUNNER_TEMP\web" --ignore-scripts --no-audit --no-fund playwright@1.57.0
+          "NODE_PATH=$env:RUNNER_TEMP\web\node_modules" >> $env:GITHUB_ENV
+      - name: Select JDK 21, Android 35 and NDK r28c
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:JAVA_HOME = $env:JAVA_HOME_21_X64
+          "JAVA_HOME=$env:JAVA_HOME" >> $env:GITHUB_ENV
+          "$env:JAVA_HOME\bin" >> $env:GITHUB_PATH
+          $sdk = $env:ANDROID_HOME
+          $ndk = "$sdk\ndk\28.2.13676358"
+          if (!(Test-Path "$ndk\source.properties") -or !(Test-Path "$sdk\platforms\android-35\android.jar") -or !(Test-Path "$sdk\build-tools\35.0.0\zipalign.exe")) {
+            & "$sdk\cmdline-tools\latest\bin\sdkmanager.bat" "--sdk_root=$sdk" --install 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+          }
+          if (!(Test-Path "$ndk\toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe")) { throw 'Missing NDK r28c' }
+          "ANDROID_NDK_HOME=$ndk" >> $env:GITHUB_ENV
+      - name: Verify bundled licenses
+        working-directory: native
+        env:
+          GOOS: android
+          GOARCH: arm64
+          CGO_ENABLED: '1'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:CC = '"' + $env:ANDROID_NDK_HOME + '\toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe" --target=aarch64-linux-android29'
+          $notices = "$env:RUNNER_TEMP\notices.txt"
+          .\notices.ps1 -Target $notices
+          if ((Get-FileHash $notices).Hash -ne (Get-FileHash ..\app\src\main\assets\THIRD_PARTY.txt).Hash) { throw 'Update THIRD_PARTY.txt' }
+      - name: Run Java tests and build four ABIs without signing or deployment
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = [regex]::Match((Get-Content app/build.gradle -Raw),"versionName '([0-9.]+)'").Groups[1].Value
+          if (!$version -or ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version")) { throw 'Version mismatch' }
+          .\tools\build.ps1 -NoDeploy -Unsigned
+          $name = "xiaozhuaji-$version-unsigned.apk"
+          if (Test-Path '.local/sign') { throw 'Unexpected signing directory' }
+          if ((Get-Content "dist/$name.sha256" -Raw).Trim() -ne "$((Get-FileHash "dist/$name").Hash)  $name") { throw 'APK checksum mismatch' }
+      - name: Test preview, desktop and input without a device
+        env:
+          PILOT_STDIO: '1'
+          PILOT_BROWSER: '1'
+          PYTHONUTF8: '1'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node --test tests/preview_reconnect.cjs
+          python -B tests/hid.py
+          python -B tests/gatt_stubs.py
+          python -B -m unittest discover -s tests -v
+      - name: Store verified build outputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-unsigned
+          path: |
+            dist/xiaozhuaji-*-unsigned.apk
+            dist/xiaozhuaji-*-unsigned.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  draft:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check the matching Windows release and open a draft for local signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          connector="$GITHUB_REPOSITORY_OWNER/xiaozhuaji-mcp"
+          gh release download "$GITHUB_REF_NAME" --repo "$connector" \
+            --pattern xiaozhuaji-mcp.exe --pattern xiaozhuaji-mcp.exe.sha256
+          digest=$(sha256sum xiaozhuaji-mcp.exe)
+          test "$digest" = "$(tr -d '\r' < xiaozhuaji-mcp.exe.sha256)"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --draft --prerelease --title "小爪机 $GITHUB_REF_NAME" \
+            --notes "等待本地签名和试用包校验。配套连接器 SHA-256：${digest%% *}"
