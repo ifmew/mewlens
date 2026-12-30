@@ -1,13 +1,15 @@
 # 小爪机
 
-把 Android 手机架在屏幕前，让支持 MCP 的智能体通过相机看画面，通过蓝牙操作键盘和鼠标，也可以和现场的人对讲。被操作的电脑只需接收普通键鼠输入，无需安装客户端。
+把 Android 手机架在屏幕前，让支持 MCP 的智能体看画面、操作键鼠，也可以和现场的人对讲。目标电脑通过 USB 接收键鼠输入，无需安装客户端。
+
+现场键鼠操作请使用 [EmulStick 仿真键鼠接收器](docs/emulstick.md)，硬件需另备。**手机原生蓝牙 HID 直连电脑仅用于本地测试。** 只拍照、看预览或语音对讲时无需接收器。
 
 **[下载 0.16.3 试用包](https://github.com/ifmew/mewlens/releases/download/v0.16.3/xiaozhuaji-0.16.3-trial.zip)** · [校验文件](https://github.com/ifmew/mewlens/releases/download/v0.16.3/xiaozhuaji-0.16.3-trial.zip.sha256) · [只下载 APK](https://github.com/ifmew/mewlens/releases/download/v0.16.3/xiaozhuaji-0.16.3.apk) · [Windows 连接器源码](https://github.com/ifmew/mewlens-mcp)
 
 试用包适用于 Android 10 及以上和 Windows x64。内含 APK、`xiaozhuaji-mcp.exe`、两份 SHA-256 校验文件和[试用说明](docs/小爪机试用说明.txt)。只用手机取景或在独立局域网直连时，单独安装 APK 即可。
 
 > [!WARNING]
-> 配对会开放相机、语音和已连接的蓝牙键鼠。只在获准的设备和场景使用，先移开含有密码、私人信息或未公开资料的画面。连接信息只交给可信的私密会话。**要结束授权，请在手机点「关闭 MCP」。** 退出连接器或关闭聊天窗口仍会保留配对。
+> MCP 配对会开放相机、语音和已连接的键鼠。只在获准的设备和场景使用，先移开含有密码、私人信息或未公开资料的画面。连接信息只交给可信的私密会话。**要结束授权，请在手机点「关闭 MCP」。** 退出连接器或关闭聊天窗口仍会保留配对。
 
 ## 第一次使用
 
@@ -20,7 +22,15 @@
 codex mcp add fieldlens -- (Resolve-Path .\xiaozhuaji-mcp.exe).Path -capture
 ```
 
-要试键鼠，在手机上点「选择电脑 → 新配对」，与目标电脑核对蓝牙配对码。打开空白文档并切换到美式英文键盘布局，确认 `keyboard` 和 `pointer` 就绪后，让智能体输入 `Lens42!`，不回车、不保存。输入焦点或结果不明确时先停下，重新拍照确认。
+## 用 EmulStick 操作键鼠
+
+1. 把 EmulStick 插到**要操作的电脑**的 USB 口，确认接收器处于「原生组合键鼠」模式。电脑会识别出 USB 键盘和鼠标，电脑自身的蓝牙可以关闭。
+2. 打开**手机**蓝牙。在小爪机点「选择电脑 → EmulStick · 搜索 USB 接收器」，允许附近设备权限，核对地址末四位后连接。已连接其他设备时，先点「断开键鼠」，再点「换电脑」。
+3. 手机显示「EmulStick」和「断开键鼠」后，用 `devices({})` 确认 `keyboard` 和 `pointer` 就绪。打开空白文档，切到美式英文键盘布局，确认焦点后输入 `Lens42!`，不回车、不保存。结果不明确时先停下并重新拍照。
+
+使用接收器时，跳过「新配对」和「键鼠自检」。前者用于手机与电脑直接配对，后者仅检查手机的原生蓝牙 HID 注册。请在用完后断开键鼠并拔下接收器。[连接与排查](docs/emulstick.md)
+
+**仅限本地测试的蓝牙 HID 直连**需要手机和测试电脑同时开启蓝牙。在手机点「选择电脑 → 新配对」，从电脑端添加手机，核对配对码后回到小爪机选中测试电脑。
 
 ## 选择连接方式
 
@@ -46,7 +56,6 @@ Windows 连接器初始提供 9 个工具。带 `-capture` 启动并通过 Tailc
 - [单文件采集参数与恢复](docs/capture.md)说明如何确认行号、画面重叠和缺口。
 - [拍屏校准](docs/pilot-screen.md)配有[离线测试页](examples/screen-check.html)，可先在无敏感资料的显示器上试拍。
 - [可选桌面执行器](docs/pilot.md)使用 Python 和本地视觉模型，提供逐段回读和任务恢复。它与 Windows 连接器独立，源码位于 `desktop/pilot/`。
-- [EmulStick 接收器](docs/emulstick.md)可用于兼容的 USB 键鼠接收场景。
 
 ## 从源码构建
 
