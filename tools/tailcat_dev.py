@@ -1,4 +1,4 @@
-"""Pair a foreground FieldLens app with a local connector on its bound development PC.
+"""Pair a foreground MewLens app with a local connector on its bound development PC.
 
 The local development APK pins this workstation. Normal APKs keep the phone
 confirmation. No HID selection, clipboard, invitation or fingerprint in logs.
@@ -19,7 +19,10 @@ from urllib.parse import urlsplit
 
 import update_phone as phone
 
-CONNECTOR = phone.ROOT.parent / "xiaozhuaji-mcp/dist/xiaozhuaji-mcp-0.16.4.exe"
+CONNECTOR_ROOT = phone.ROOT.parent / "mewlens-mcp"
+if not CONNECTOR_ROOT.is_dir():
+    CONNECTOR_ROOT = phone.ROOT.parent / "xiaozhuaji-mcp"
+CONNECTOR = CONNECTOR_ROOT / "dist/xiaozhuaji-mcp-0.16.4.exe"
 
 
 def local_page(address):

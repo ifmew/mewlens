@@ -42,21 +42,27 @@ def verify(host, *labels, camera=True, mcp=True):
     return nodes
 
 
+def app_title(nodes):
+    names = {"小爪机", "MewLens"}.intersection(nodes)
+    assert len(names) == 1, names
+    return names.pop()
+
+
 def open_help(current):
     tap(current, "使用帮助" if "使用帮助" in current else "帮助")
     guide = ui()
-    assert {"小爪机使用帮助", "快速上手", "复制给 Agent", "连接设置"} <= guide.keys()
+    assert {app_title(current) + "使用帮助", "快速上手", "复制给 Agent", "连接设置"} <= guide.keys()
     return guide
 
 
 def check_prompt(current, host):
     guide = open_help(current)
     prompt = next(text for text in guide if "Streamable HTTP" in text)
-    for part in ("小爪机", "fieldlens", f"http://{host}:47843/mcp", "devices()", "phone",
+    for part in (app_title(current), "fieldlens", f"http://{host}:47843/mcp", "devices()", "phone",
                  "online", "sharing", "camera", "pointer", "keyboard"):
         assert part in prompt, part
     tap(guide, "复制给 Agent")
-    current = verify(host, "小爪机", "关闭 MCP", "拍照")
+    current = verify(host, app_title(current), "关闭 MCP", "拍照")
     # Paste into a local text field and cancel, without saving any peer changes.
     tap(current, "MCP 与相机")
     menu = ui()

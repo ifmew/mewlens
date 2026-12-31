@@ -1,4 +1,4 @@
-# 小爪机
+# MewLens（小爪机）
 
 **让 AI 编程助手通过 Android 手机看现场屏幕，在获准时操作键鼠、回看结果。**
 
@@ -33,6 +33,8 @@
 ## 下载试用
 
 **[下载 0.16.4 试用包](https://github.com/ifmew/mewlens/releases/download/v0.16.4/xiaozhuaji-0.16.4-trial.zip)** · [校验文件](https://github.com/ifmew/mewlens/releases/download/v0.16.4/xiaozhuaji-0.16.4-trial.zip.sha256) · [只下载 APK](https://github.com/ifmew/mewlens/releases/download/v0.16.4/xiaozhuaji-0.16.4.apk) · [Windows 连接器源码](https://github.com/ifmew/mewlens-mcp)
+
+小爪机的英文名为 **MewLens**。已发布的试用包沿用 `xiaozhuaji` 文件名，已有用户无需因改名重装或重新配对。
 
 试用包适用于 Android 10 及以上和 Windows x64。内含 APK、`xiaozhuaji-mcp.exe`、两份 SHA-256 校验文件和[试用说明](docs/小爪机试用说明.txt)。只用手机取景或在独立局域网直连时，单独安装 APK 即可。
 
@@ -116,11 +118,11 @@ python -B tests/hid.py
 node --test tests/preview_reconnect.cjs
 ```
 
-如需制作试用包，在同级目录构建同版本的 [xiaozhuaji-mcp](https://github.com/ifmew/mewlens-mcp/tree/v0.16.4)，再运行 `python -B tools/package_trial.py --connector ..\xiaozhuaji-mcp\dist\xiaozhuaji-mcp.exe`。请使用这个入口打包 Android 和 Windows 两端。
+如需制作试用包，在同级目录构建同版本的 [MewLens MCP](https://github.com/ifmew/mewlens-mcp/tree/v0.16.4)，再运行 `python -B tools/package_trial.py --connector ..\mewlens-mcp\dist\xiaozhuaji-mcp.exe`。请使用这个入口打包 Android 和 Windows 两端。
 
 ## GitHub Actions
 
-[Build](https://github.com/ifmew/mewlens/actions/workflows/build.yml) 在推送到 `main`、向 `main` 提交 PR、推送版本标签或手动运行时检查源码和 Git 历史，运行离线测试，并用 `.\tools\build.ps1 -NoDeploy -Unsigned` 构建四种架构。可从运行页面下载 `android-unsigned`，保留 7 天。该 APK 尚未签名，不能直接安装。
+[MewLens Android](https://github.com/ifmew/mewlens/actions/workflows/build.yml) 在推送到 `main`、向 `main` 提交 PR、推送版本标签或手动运行时检查源码和 Git 历史，运行离线测试，并用 `.\tools\build.ps1 -NoDeploy -Unsigned` 构建四种架构。可从运行页面下载 `android-unsigned`，保留 7 天。该 APK 尚未签名，不能直接安装。
 
 发布时先公开[同版本的 Windows 连接器](https://github.com/ifmew/mewlens-mcp/releases)，再推送与 `versionName` 一致的 `v` 标签。工作流校验连接器后创建预发布草稿。维护者核对云端产物，在本机签名、验证证书并运行打包脚本，复核后再附加文件并公开。签名私钥和口令只保存在本机。
 

@@ -21,7 +21,7 @@ async def preview(http, client, url, host):
     assert links["url"].startswith(f"http://{host}/preview/")
     assert links["mjpeg_url"] == links["url"] + "live.mjpg"
     page = url.replace("/mcp", urlsplit(links["url"]).path)
-    assert "<title>实时取景 · 小爪机</title>" in (await http.get(page)).text
+    assert "<title>MewLens · 实时取景</title>" in (await http.get(page)).text
     stream = page + "live.mjpg"
     assert (await http.get(stream, headers={"Origin": "https://example.org"})).status_code == 403
     async with http.stream("GET", stream) as response:
@@ -68,7 +68,7 @@ async def check(url, host):
         async with streamable_http_client(url, http_client=http) as (read, write, _):
             async with ClientSession(read, write) as client:
                 info = await client.initialize()
-                assert info.serverInfo.name == "FieldLens LAN" and info.serverInfo.title == "小爪机"
+                assert info.serverInfo.name == "FieldLens LAN" and info.serverInfo.title in ("小爪机", "MewLens")
                 print(info.serverInfo.name, info.serverInfo.version, info.protocolVersion)
                 tools = await client.list_tools()
                 schema = {t.name:t.inputSchema for t in tools.tools}

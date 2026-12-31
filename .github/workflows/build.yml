@@ -1,4 +1,4 @@
-name: Build
+name: MewLens Android
 on:
   push:
     branches: [main]
@@ -122,11 +122,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          connector="$GITHUB_REPOSITORY_OWNER/xiaozhuaji-mcp"
+          connector="$GITHUB_REPOSITORY_OWNER/mewlens-mcp"
           gh release download "$GITHUB_REF_NAME" --repo "$connector" \
             --pattern xiaozhuaji-mcp.exe --pattern xiaozhuaji-mcp.exe.sha256
           digest=$(sha256sum xiaozhuaji-mcp.exe)
           test "$digest" = "$(tr -d '\r' < xiaozhuaji-mcp.exe.sha256)"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --draft --prerelease --title "小爪机 $GITHUB_REF_NAME" \
+            --draft --prerelease --title "MewLens（小爪机） $GITHUB_REF_NAME" \
             --notes "等待本地签名和试用包校验。配套连接器 SHA-256：${digest%% *}"
