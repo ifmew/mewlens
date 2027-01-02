@@ -1,4 +1,4 @@
-MewLens（小爪机） 0.16.4　｜　Android 10 及以上　｜　Windows x64
+MewLens（小爪机） 0.16.11　｜　Android 10 及以上　｜　Windows x64
 
 使用前准备
 
@@ -40,6 +40,16 @@ codex mcp add fieldlens -- (Resolve-Path .\xiaozhuaji-mcp.exe).Path -capture
 读小字时先让后摄保持 1×，四角留边，等绿框稳定，再请 Agent 用 take_photo 的 hd=true 拍照。也可按手机拍照键或音量键。首次选焦时保持支架和画面稳定。开启共享后，支持的手机会在前台空闲时自动试焦。固定机位再拍会更快。实时预览用于取景，细字请看照片。
 
 想看增强前的画面，可用 hd=true 和 screen_detail=false 再拍一张作对照。指定 zoom=2 可检查中心局部，会裁掉边缘。倍率只对本张照片有效。支架移动后请先重查画面和鼠标标定。
+
+让智能体抓取已打开的文件
+
+确认有权采集这个文件，键鼠已连接，编辑器获得焦点，整个正文区域都在镜头内。可以对智能体说下面这段话。
+
+请先用 take_photo 普通全图确认当前文件，框住所有可见正文后用 capture_file 采集。用 capture_status 查进度，结束后用 capture_range 按页取图。核对首尾和相邻页的接缝，只合并重复拍到的行。看不清的字符用 text_bits=0 取原图复核，没把握的地方告诉我。
+
+默认采集会发送 Ctrl+Home 和 PageDown，返回 2 位灰度图。画面停止变化可能是焦点丢失，不能据此断言抓完了。发现不对可在手机点「停止采集」，也可以叫智能体用 capture_cancel 停止后续翻页并保留已采内容。这个操作不会断开 MCP。
+
+需要查图片来源和校验值才用 capture_result。按行模式中断后，用新照片确认同一文件和版本，才能用 capture_retry 从首个缺口续采。默认整页模式请定位后补拍。
 
 用 EmulStick 仿真键鼠接收器操作键鼠
 
