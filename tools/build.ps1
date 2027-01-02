@@ -32,7 +32,9 @@ Invoke-BuildStep "$jdk\javac.exe" '-J-Duser.language=en' --release 8 -encoding U
 Invoke-BuildStep "$jdk\java.exe" -ea -cp "$dir\test" cn.fieldlens.mobile.LogicTest
 Invoke-BuildStep "$jdk\javac.exe" --release 8 -encoding UTF-8 '-Xlint:all,-options' -d "$dir\test" "$java\WorkstationProof.java" 'tests\WorkstationProofTest.java' 'tools\DeveloperHost.java'
 Invoke-BuildStep "$jdk\java.exe" -ea -cp "$dir\test" cn.fieldlens.mobile.WorkstationProofTest
-Invoke-BuildStep "$jdk\javac.exe" '-J-Duser.language=en' --release 8 -encoding UTF-8 '-Xlint:all,-options' -d "$dir\test" "$java\FinderRate.java" "$java\CodeRows.java" "$java\OpticalRows.java" "$java\CaptureBook.java" "$java\CaptureRun.java" 'tests\CaptureReplay.java' 'tests\capture\OpticalReplay.java'
+Invoke-BuildStep "$jdk\javac.exe" '-J-Duser.language=en' --release 8 -encoding UTF-8 '-Xlint:all,-options' -d "$dir\test" "$java\FinderRate.java" "$java\CodeRows.java" "$java\OpticalRows.java" "$java\CaptureBook.java" "$java\CaptureRun.java" "$java\PageScan.java" "$java\TextPng.java" 'tests\CaptureReplay.java' 'tests\capture\OpticalReplay.java' 'tests\capture\TextPngTest.java' 'tests\capture\PageScanTest.java'
+Invoke-BuildStep "$jdk\java.exe" -ea '-Djava.awt.headless=true' -cp "$dir\test" cn.fieldlens.mobile.PageScanTest "$dir\page-scan"
+Invoke-BuildStep "$jdk\java.exe" -ea '-Djava.awt.headless=true' -cp "$dir\test" cn.fieldlens.mobile.TextPngTest
 Invoke-BuildStep "$jdk\java.exe" -ea '-Djava.awt.headless=true' '-Xmx1536m' -cp "$dir\test" cn.fieldlens.mobile.CaptureReplay "$dir\capture-replay"
 Invoke-BuildStep "$jdk\java.exe" -ea '-Djava.awt.headless=true' -cp "$dir\test" cn.fieldlens.mobile.OpticalReplay
 if($TestOnly) {return}

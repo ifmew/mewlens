@@ -67,6 +67,51 @@ public class CaptureInstrument extends Instrumentation implements CaptureTasks.H
         if(events==pauseAfter)tasks.pause("focus_lost");
         ui.postDelayed(()->done.accept(true),12);
     }
+    @Override public void pageKey(boolean home,Consumer<Boolean> done){
+        events++;
+        offset=home?0:Math.min(offset+28,56);
+        ui.postDelayed(()->done.accept(true),12);
+    }
+    JSONObject pageConfig(String request) throws Exception {
+        JSONObject a=config(request,10);
+        for(String k:new String[]{"rows","gutter_width","expected_lines","target_hz"})a.remove(k);
+        return a;
+    }
+    void wholePages() throws Exception {
+        offset=112;events=0;reference();
+        JSONObject a=pageConfig("pages");
+        check(new CaptureTools.Spec(a).maxPages==64,"page default without page-only arguments");
+        check(new CaptureTools.Spec(new JSONObject(a.toString()).put("mode","page_down").put("max_pages",6)).maxPages==6,
+            "explicit page limit");
+        check(call("capture_file",config("mixed",10).put("mode","page_down")).has("error"),"reject mixed modes");
+        check(call("capture_file",new JSONObject(a.toString()).put("mode","adaptive_step")).has("error"),"require row geometry");
+        JSONObject started=call("capture_file",a);
+        String id=started.getString("job_id");
+        check(!started.getBoolean("finished") && "capture_status".equals(started.getString("next_tool")),"start guidance");
+        check(call("capture_range",result("job_id",id,"start_page",1,"end_page",1)).has("error"),"wait for sealing");
+        JSONObject report=waitDone(id);
+        check(report.getBoolean("finished") && "capture_range".equals(report.getString("next_tool")) &&
+            !report.has("retry_start_line") && !report.getBoolean("verified_text"),"partial pages require review");
+        check(call("capture_retry",result("job_id",id,"start_line",1,"expected_file","CaptureExample.java","revision","test",
+            "frame_id",1,"input_guard",guard(),"confirmed_view",true)).has("error"),"cannot retry whole pages");
+        check("page_down".equals(report.getString("mode")) && report.getInt("default_text_bits")==2,"default page/gray");
+        check(report.getBoolean("possible_end") && report.getString("phase").equals("partial") &&
+            report.getInt("captured_pages")==3 && events==5 && !report.has("covered_lines"),"page order and stop");
+        check(call("capture_range",result("job_id",id,"start_line",1,"end_line",1)).has("error"),"mixed units");
+        JSONObject r=call("capture_range",result("job_id",id,"start_page",1,"end_page",2));
+        byte[] gray=Base64.decode(r.getString("png"),Base64.DEFAULT);
+        check(r.getInt("text_bits")==2 && gray[24]==2 && gray[25]==0,"default 2-bit PNG");
+        JSONObject manual=call("capture_range",result("job_id",id,"start_page",1,"end_page",2,"text_bits",2));
+        check(r.getString("sha256").equals(manual.getString("sha256")),"explicit 2-bit equals default");
+        JSONObject original=call("capture_range",result("job_id",id,"start_page",1,"end_page",1,"text_bits",0));
+        byte[] rgb=Base64.decode(original.getString("png"),Base64.DEFAULT);
+        check(!original.has("text_bits") && rgb[24]==8 && (rgb[25]==2 || rgb[25]==6),"explicit color");
+        check(r.getInt("height")==1800 && r.getInt("page_height")==900 &&
+            r.getJSONArray("sources").getJSONObject(1).getInt("page")==2,"whole-page join");
+        log("PAGES PASS implicit PageDown, default 2-bit PNG equals explicit, color override, mixed modes rejected");
+        offset=events=0;
+    }
+    @Override public void focusLabel(int x,int y){throw new AssertionError("unexpected focus on synthetic editor");}
     @Override public void changed(){}
     JSONObject call(String name,JSONObject args) throws Exception {
         args.put("device_id","phone");
@@ -112,8 +157,13 @@ public class CaptureInstrument extends Instrumentation implements CaptureTasks.H
         check(call("capture_file",config("bad",10).put("confirmed_view",false)).has("error"),"unconfirmed");
         check(call("capture_file",config("bad",10).put("editor",CaptureTools.array(1,2,0,0))).has("error"),"bad roi");
         String id=call("capture_file",a).getString("job_id");
-        call("capture_cancel",result("job_id",id));
-        check(waitDone(id).optString("phase").equals("cancelled") && events==0,"cancel");
+        JSONObject stop=call("capture_cancel",result("job_id",id));
+        check(stop.getBoolean("stop_requested") && !stop.getBoolean("finished") &&
+            "capture_status".equals(stop.getString("next_tool")),"wait for cancellation");
+        JSONObject cancelled=waitDone(id);
+        check(cancelled.optString("phase").equals("cancelled") && events==0 && !cancelled.has("next_tool") &&
+            cancelled.getInt("retry_start_line")==1,"cancel before first image");
+        check(call("capture_cancel",result("job_id",id)).getBoolean("finished") && events==0,"repeat cancel");
         pauseAfter=2;
         id=call("capture_file",config("paused",10)).getString("job_id");
         JSONObject progress=waitDone(id);
@@ -122,8 +172,15 @@ public class CaptureInstrument extends Instrumentation implements CaptureTasks.H
         JSONObject resume=result("job_id",id,"start_line",34,"expected_file","CaptureExample.java","revision","wrong",
             "frame_id",1,"input_guard",guard(),"confirmed_view",true);
         check(call("capture_retry",resume).has("error"),"revision");
-        check(!call("capture_retry",resume.put("revision","test")).has("error"),"resume");
-        check(waitDone(id).optString("phase").equals("complete"),"resume completion");
+        check(progress.getInt("retry_start_line")==34 && progress.getBoolean("finished"),"resume hint");
+        JSONObject restarting=call("capture_retry",resume.put("revision","test"));
+        check(!restarting.getBoolean("finished") && !restarting.has("retry_start_line") &&
+            "capture_status".equals(restarting.getString("next_tool")),"resume");
+        JSONObject resumed=waitDone(id);
+        check(resumed.getBoolean("finished") && !resumed.has("retry_start_line"),"complete cannot resume");
+        check(resumed.optString("phase").equals("complete"),"resume completion "+resumed.optString("phase")+
+            " reason="+resumed.optString("reason")+" last="+resumed.optString("last_reject")+
+            " covered="+resumed.optInt("covered_lines")+" offset="+offset+" events="+events);
         offset=0;reference();stalled=true;int before=events;
         id=call("capture_file",config("stall",10)).getString("job_id");
         progress=waitDone(id);
@@ -137,6 +194,8 @@ public class CaptureInstrument extends Instrumentation implements CaptureTasks.H
         long start=SystemClock.elapsedRealtime();
         JSONObject accepted=call("capture_file",a);
         check(!accepted.has("error"),accepted.toString());
+        check("adaptive_step".equals(accepted.getString("mode")) && accepted.getInt("default_text_bits")==0,
+            "legacy row request keeps original images");
         String id=accepted.getString("job_id");
         check(call("capture_file",a).optString("job_id").equals(id),"idempotency");
         check(call("capture_file",config("run"+trial,hz).put("expected_file","other")).has("error"),"conflict");
@@ -155,6 +214,17 @@ public class CaptureInstrument extends Instrumentation implements CaptureTasks.H
         }
         if(trial==0){
             check(call("capture_range",result("job_id",id,"start_line",1,"end_line",90)).has("error"),"range size");
+            check(call("capture_range",result("job_id",id,"start_line",232,"end_line",250,"text_bits",3)).has("error"),"invalid depth");
+            for(int bits:new int[]{1,2,4,8}){
+                JSONObject r=call("capture_range",result("job_id",id,"start_line",232,"end_line",250,"text_bits",bits));
+                byte[] data=Base64.decode(r.getString("png"),Base64.NO_WRAP);
+                check(data[24]==bits && data[25]==0 && r.getInt("text_bits")==bits,"preview depth");
+                check(CaptureBook.hex(CaptureBook.digest().digest(data)).equals(r.getString("sha256")),"preview checksum");
+                Bitmap block=BitmapFactory.decodeByteArray(data,0,data.length);
+                check(r.getInt("source_width")==W && r.getInt("width")==block.getWidth() && block.getWidth()<=W &&
+                    block.getHeight()==19*H,"preview seam");
+                block.recycle();
+            }
             for(int i=1;i<=1000;i+=31)compare(id,i,Math.min(i+30,1000));
         }else compare(id,232,250);
         log("SAMPLE "+trial+","+hz+","+report.getLong("elapsed_ms")+","+report.getInt("effective_frames")+","+
@@ -162,6 +232,7 @@ public class CaptureInstrument extends Instrumentation implements CaptureTasks.H
     }
     void compare(String id,int first,int last) throws Exception {
         JSONObject range=call("capture_range",result("job_id",id,"start_line",first,"end_line",last));
+        check(!range.has("text_bits") && !range.has("source_width"),"original range");
         byte[] data=Base64.decode(range.getString("png"),Base64.NO_WRAP);
         check(CaptureBook.hex(CaptureBook.digest().digest(data)).equals(range.getString("sha256")),"range checksum");
         Bitmap block=BitmapFactory.decodeByteArray(data,0,data.length);
@@ -202,8 +273,9 @@ public class CaptureInstrument extends Instrumentation implements CaptureTasks.H
         public void disconnected(LanMcp lan){}
     }
     JSONObject rpc(LanMcp lan,String name,JSONObject args) throws Exception {
-        byte[] bytes=result("jsonrpc","2.0","id",1,"method","tools/call",
-            "params",result("name",name,"arguments",args.put("device_id","phone"))).toString().getBytes(StandardCharsets.UTF_8);
+        boolean list=name.equals("tools/list");
+        byte[] bytes=result("jsonrpc","2.0","id",1,"method",list?name:"tools/call",
+            "params",list?new JSONObject():result("name",name,"arguments",args.put("device_id","phone"))).toString().getBytes(StandardCharsets.UTF_8);
         String address=lan.localAddress();
         check(address.startsWith("10.0.2."),"only emulator virtual Wi-Fi");
         try(Socket socket=new Socket(address,47843)){
@@ -219,6 +291,7 @@ public class CaptureInstrument extends Instrumentation implements CaptureTasks.H
             String http=new String(data.toByteArray(),StandardCharsets.UTF_8);
             check(http.startsWith("HTTP/1.1 200"),"MCP HTTP response");
             JSONObject res=new JSONObject(http.substring(http.indexOf("\r\n\r\n")+4)).getJSONObject("result");
+            if(list)return res;
             check(!res.optBoolean("isError"),res.optJSONArray("content").optJSONObject(0).optString("text"));
             JSONObject info=res.getJSONObject("structuredContent");
             if(name.equals("capture_range")){
@@ -227,7 +300,11 @@ public class CaptureInstrument extends Instrumentation implements CaptureTasks.H
                 byte[] binary=Base64.decode(img.getString("data"),Base64.NO_WRAP);
                 check(CaptureBook.hex(CaptureBook.digest().digest(binary)).equals(info.getString("sha256")),"wire SHA-256");
                 Bitmap decoded=BitmapFactory.decodeByteArray(binary,0,binary.length);
-                check(decoded.getWidth()==W && decoded.getHeight()==19*H,"wire PNG size");decoded.recycle();
+                if(args.has("start_page")){
+                    check(binary[24]==2 && binary[25]==0 && info.getInt("text_bits")==2,"wire default 2-bit grayscale");
+                    check(decoded.getWidth()==info.getInt("width") && decoded.getHeight()==30*H,"wire page");
+                }else check(decoded.getWidth()==W && decoded.getHeight()==19*H,"wire PNG size");
+                decoded.recycle();
             }
             return info;
         }
@@ -281,13 +358,47 @@ public class CaptureInstrument extends Instrumentation implements CaptureTasks.H
             check(done.getBoolean("reference_confirmed") && done.getInt("covered_lines")==1000 &&
                 done.getInt("sampled_frames")==2*done.getInt("effective_frames")-1,"wire proof");
             log("REFERENCE PASS mock action -> LAN full frame -> fresh first screen, 1000 lines");
+            JSONArray tools=rpc(lan,"tools/list",new JSONObject()).getJSONArray("tools");
+            int defaults=0,extensions=0;
+            for(int i=0;i<tools.length();i++){
+                JSONObject tool=tools.getJSONObject(i);
+                String name=tool.getString("name");
+                if(!name.startsWith("capture_"))continue;
+                extensions++;
+                JSONObject hints=tool.getJSONObject("annotations");
+                boolean read=name.equals("capture_status") || name.equals("capture_result") || name.equals("capture_range");
+                check(!tool.getString("title").isEmpty() && hints.getBoolean("readOnlyHint")==read,name+" read-only");
+                check(hints.getBoolean("openWorldHint")==(name.equals("capture_file") || name.equals("capture_retry")),name+" input");
+                if(!read)check(hints.getBoolean("idempotentHint")==name.equals("capture_cancel"),name+" replay");
+                if(!name.equals("capture_file") && !name.equals("capture_range"))continue;
+                JSONObject props=tool.getJSONObject("inputSchema").getJSONObject("properties");
+                if(name.equals("capture_file"))check("page_down".equals(props.getJSONObject("mode").getString("default")),"mode schema");
+                else check(props.getJSONObject("text_bits").getInt("default")==2,"depth schema");
+                defaults++;
+            }
+            check(defaults==2 && extensions==6 && tools.length()==15,"capture tools");
+            proof=rpc(lan,"take_photo",new JSONObject());
+            id=rpc(lan,"capture_file",pageConfig("wire-pages").put("input_guard",proof.getString("input_guard"))).getString("job_id");
+            key=result("job_id",id);
+            deadline=SystemClock.elapsedRealtime()+12000;
+            do{
+                Thread.sleep(60);status=rpc(lan,"capture_status",key);
+                check(SystemClock.elapsedRealtime()<deadline,"page completion "+status);
+            }while(!status.getBoolean("finished"));
+            check("partial".equals(status.getString("phase")) && "capture_range".equals(status.getString("next_tool")) &&
+                !status.has("retry_start_line") && !status.has("tiles") && !status.has("sources"),"light poll before direct read");
+            rpc(lan,"capture_range",result("job_id",id,"start_page",1,"end_page",1));
+            done=rpc(lan,"capture_result",key);
+            check("page_down".equals(done.getString("mode")) && done.getInt("captured_pages")==3 &&
+                done.getJSONArray("tiles").length()>0 && done.getJSONArray("sources").length()==3,"optional manifest");
+            log("DEFAULTS PASS MCP tools/list -> implicit page_down -> 2-bit grayscale PNG with verified SHA-256");
         }finally{lan.stop();}
     }
     void log(String line){Bundle b=new Bundle();b.putString("stream","\n"+line+"\n");sendStatus(0,b);}
     void runTests() throws Exception {
         for(int i=0;i<repeats;i++)test(i,10);
         if(repeats>=20)for(int hz:new int[]{5,15,20,30})test(repeats+hz,hz);
-        if(wire)wireTrial();else interruption();
+        if(wire)wireTrial();else {wholePages();interruption();}
     }
     @Override public void onStart(){
         Bundle out=new Bundle();int code=0;

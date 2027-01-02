@@ -22,7 +22,7 @@ import update_phone as phone
 CONNECTOR_ROOT = phone.ROOT.parent / "mewlens-mcp"
 if not CONNECTOR_ROOT.is_dir():
     CONNECTOR_ROOT = phone.ROOT.parent / "xiaozhuaji-mcp"
-CONNECTOR = CONNECTOR_ROOT / "dist/xiaozhuaji-mcp-0.16.4.exe"
+CONNECTOR = CONNECTOR_ROOT / "dist/xiaozhuaji-mcp-0.16.11.exe"
 
 
 def local_page(address):

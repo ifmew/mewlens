@@ -4,7 +4,7 @@ import java.io.IOException;
 
 /** Local, bounded step controller. A returned wheel tick is a single reservation, never a queue.
  * All methods run on the same worker. A pause seals the verified prefix before it is published. */
-final class CaptureRun {
+class CaptureRun {
     final CodeRows rows;
     final CaptureBook book;
     final int overlap,maxRetries,hz;
@@ -23,6 +23,10 @@ final class CaptureRun {
     int frames, rejected,duplicates,scrolls,repairs,resumes,corrected;
     String phase="calibrating",reason="",lastReject="";
     boolean terminal,realigning;
+    // A whole-page capture has no line recognizer or wheel calibration.
+    CaptureRun(CaptureBook book){
+        this.book=book;rows=null;overlap=maxRetries=0;hz=10;
+    }
     CaptureRun(CodeRows rows,CaptureBook book,int overlap,int retries,int hz){
         if(overlap<2 || overlap>rows.rows/2 || retries<0 || retries>2 ||
                 !(hz==5 || hz==10 || hz==15 || hz==20 || hz==30))
@@ -103,6 +107,7 @@ final class CaptureRun {
         if(proof)proofUsed=true;
         else if(candidate.quality>page.quality){page=candidate;sourceFrame=candidateFrame;}
         candidate=null;
+        double multiTickRate=0;
         if(accepted!=null){
             int common=book.covered-page.first+1;
             if(page.first<accepted.first || page.last()<book.covered)
@@ -123,10 +128,11 @@ final class CaptureRun {
             if(page.last()==book.covered){
                 if(!realigning)return stop("paused","no_progress");
                 realigning=false;
-                return advance();
+                return advance(0);
             }
             if(!realigning && lastTicks<0){
                 double measured=(page.first-accepted.first)/(double)-lastTicks;
+                if(lastTicks<-1 && attempts==0)multiTickRate=measured;
                 if(rows.expected>page.last()){
                     if(measured!=(int)measured || observations!=0 && measured!=observedStep)observedStep=-1;
                     else observedStep=(int)measured;
@@ -148,15 +154,25 @@ final class CaptureRun {
         accepted=page;
         if(rows.expected>0 && book.covered==rows.expected)return stop("complete","");
         if(page.count<(rows.height-page.top)/rows.line)return stop("partial","confirm_end");
-        return advance();
+        return advance(multiTickRate);
     }
-    private int advance(){
+    private int advance(double multiTickRate){
         phase="capturing";
         int step=perTick<=0?1:Math.max(1,(int)Math.floor((rows.rows-overlap)/perTick));
         // Editors with scroll-beyond-last-line can move most of the last
         // screen off the top. Keep the overlap when only a few rows remain.
-        if(rows.expected>book.covered && perTick>0)
-            step=Math.min(step,(int)Math.ceil((rows.expected-book.covered)/perTick));
+        if(rows.expected>book.covered && perTick>0){
+            // A one-tick probe can round up by a row. A longer observed
+            // move can avoid a second short EOF scroll, but cannot increase
+            // the normal overlap-limited step or train a cross-file hint.
+            int remaining=rows.expected-book.covered;
+            int cap=(int)Math.ceil(remaining/perTick);
+            // Fractional discrepancies below one visible row are within
+            // the rounding error of the two measured viewport positions.
+            if(multiTickRate>0 && remaining-cap*multiTickRate>=1)
+                cap=(int)Math.ceil(remaining/multiTickRate);
+            step=Math.min(step,cap);
+        }
         return wheel(-Math.min(16,step));
     }
     private int wheel(int ticks){
@@ -172,6 +188,13 @@ final class CaptureRun {
         if("complete".equals(phase) || "failed".equals(phase))accepted=null;
         for(int i=0;i<pool.length;i++)if(accepted==null || pool[i]!=accepted.pixels)pool[i]=null;
         return 0;
+    }
+    // A locally mismatched label on the very first frame can be caused
+    // by lens breathing. A focus hint never changes the verdict or resumes.
+    boolean labelFocusNeeded(){
+        return terminal && "paused".equals(phase) && "tab_changed".equals(reason) &&
+            frames==1 && scrolls==0 && resumes==0 && book.covered==0 &&
+            rows instanceof OpticalRows && ((OpticalRows)rows).labelScore>=88;
     }
     void failed(){
         book.abort();phase="failed";reason="storage_or_processing_error";terminal=true;

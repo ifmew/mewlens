@@ -85,9 +85,12 @@ codex mcp add fieldlens -- (Resolve-Path .\xiaozhuaji-mcp.exe).Path -capture
 | 查状态、拍照、取景、换镜头 | `devices`、`take_photo`、`live_preview`、`switch_camera` |
 | 操作键鼠并回看 | `act_and_observe` |
 | 语音和对讲 | `speak`、`listen`、`call`、`hangup` |
-| 单文件采集 | `capture_file`、`capture_status`、`capture_result`、`capture_range`、`capture_retry`、`capture_cancel` |
+| 日常采集 | `capture_file` 启动，`capture_status` 查进度，`capture_range` 直接取图 |
+| 核对与中断处理 | `capture_result` 查来源清单，`capture_cancel` 停止采集，`capture_retry` 仅续采按行任务 |
 
-Windows 连接器初始提供 9 个工具。带 `-capture` 启动并通过 Tailcat 接入支持采集的手机后，刷新 `tools/list` 可发现 15 个。手机的局域网直连服务也支持单文件采集。采集结果是按行索引的图块，`complete` 表示画面覆盖到指定末行，文字准确性仍需人工确认。
+Windows 连接器初始提供 9 个工具。带 `-capture` 启动并通过 Tailcat 接入支持采集的手机后，刷新 `tools/list` 可发现 15 个。手机的局域网直连服务也支持单文件采集。
+
+当前源码默认用 PageDown 采集整页并返回 2 位灰度 PNG。读图时核对首尾、接缝和易混字符，必要时用 `text_bits=0` 取彩色原图。按行校验和续采用 `mode="adaptive_step"`。0.16.4 试用包仅支持按行。
 
 - [单文件采集参数与恢复](docs/capture.md)说明如何确认行号、画面重叠和缺口。
 - [拍屏校准](docs/pilot-screen.md)配有[离线测试页](examples/screen-check.html)，可先在无敏感资料的显示器上试拍。
@@ -118,7 +121,7 @@ python -B tests/hid.py
 node --test tests/preview_reconnect.cjs
 ```
 
-如需制作试用包，在同级目录构建同版本的 [MewLens MCP](https://github.com/ifmew/mewlens-mcp/tree/v0.16.4)，再运行 `python -B tools/package_trial.py --connector ..\mewlens-mcp\dist\xiaozhuaji-mcp.exe`。请使用这个入口打包 Android 和 Windows 两端。
+如需制作试用包，在同级目录构建同版本的 [MewLens MCP](https://github.com/ifmew/mewlens-mcp/tree/main)，再运行 `python -B tools/package_trial.py --connector ..\mewlens-mcp\dist\xiaozhuaji-mcp.exe`。请使用这个入口打包 Android 和 Windows 两端。
 
 ## GitHub Actions
 

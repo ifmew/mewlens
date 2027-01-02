@@ -352,7 +352,7 @@ final class StillCamera implements TextureView.SurfaceTextureListener {
             }
             // Late AF results from a prior trigger must not authorize a new exposure.
             preview.setTag(focusTag=new Object());
-            session.setRepeatingRequest(preview.build(),screen==null && !waitingForFocus?null:focusResult,main);
+            session.setRepeatingRequest(preview.build(),screen==null && !waitingForFocus && !autoFocus?null:focusResult,main);
             listener.onCameraChange();
         }catch(CameraAccessException | RuntimeException e){
             if(manual>=0 && (scan!=null || optimized)){
@@ -532,6 +532,25 @@ final class StillCamera implements TextureView.SurfaceTextureListener {
         if(warming && !discard){warming=false;return;}
         take(true,-1,-1,0,-1,true,null,false);
     }
+    private MeteringRectangle[] spot(int x,int y){
+        if(!FrameMath.validFocus(x,y) || locked || !canMeterFocus || !hasAuto)return null;
+        float u=x*(float)ScreenTracker.WIDTH/FrameMath.WIDTH;
+        float v=y*(float)ScreenTracker.HEIGHT/FrameMath.HEIGHT;
+        // meter() uses the middle half. This yields a 240x144 focus region.
+        return meter(new float[]{u-60,v-36,u+60,v-36,u+60,v+36,u-60,v+36});
+    }
+    // No shutter release, new input guard, or retry of the paused task.
+    void focusLabel(int x,int y){
+        if(!ready || busy || front || manual>=0 || screen!=null || autoFocus)return;
+        MeteringRectangle[] target=spot(x,y);
+        if(target==null)return;
+        main.removeCallbacks(focusTimeout);
+        update(true);
+        if(!ready)return;
+        autoFocus=true;focused=false;focusRegion=target;
+        update(true);
+        if(ready)main.postDelayed(focusTimeout,2500);
+    }
     boolean take(boolean hd,int x,int y,float factor,float diopters,boolean screenDetail,int[] roi,boolean automatic){
         if(!ready || busy)return false;
         if(diopters>=0 && (locked || x>=0 || maxDiopters<=0 || diopters>maxDiopters))return false;
@@ -541,11 +560,7 @@ final class StillCamera implements TextureView.SurfaceTextureListener {
             ScreenTracker.imageCorners(screen,FrameMath.WIDTH,FrameMath.HEIGHT),zoom,maxZoom);
         MeteringRectangle[] target=null;
         if(x>=0){
-            if(!FrameMath.validFocus(x,y) || locked || !canMeterFocus || !hasAuto)return false;
-            float u=x*(float)ScreenTracker.WIDTH/FrameMath.WIDTH;
-            float v=y*(float)ScreenTracker.HEIGHT/FrameMath.HEIGHT;
-            // meter() uses the middle half. This yields a 240x144 focus region.
-            target=meter(new float[]{u-60,v-36,u+60,v-36,u+60,v+36,u-60,v+36});
+            target=spot(x,y);
             if(target==null)return false;
         }
         busy=true;shotAngle=rotation();shotRoi=roi;

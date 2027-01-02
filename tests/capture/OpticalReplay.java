@@ -163,8 +163,70 @@ public final class OpticalReplay {
         }
         System.out.println("Verified "+cases.length+" remounted photo pairs with endpoints and overlap checks");
     }
+    // Body contrast must survive lateral glare on either a light or a dark
+    // theme. A blank line is not useful evidence, and punctuation still is.
+    static void unevenBackground() {
+        int w=640,h=18;
+        for(int theme:new int[]{0,255}){
+            OpticalRows rows=new OpticalRows(w,20,h,40,8,140,200);
+            int[] a=new int[2*w*h],b=new int[2*w*h];
+            for(int y=0;y<2*h;y++)for(int x=0;x<w;x++){
+                int bg=20+Math.max(0,75-x/4);
+                a[y*w+x]=0xff000000|((bg^theme)*0x10101);
+                b[y*w+x]=0xff000000|((29^theme)*0x10101);
+                if(y>=h+4 && y<h+14 && x>140 && x<514 && x%9<4)
+                    a[y*w+x]=b[y*w+x]=0xff000000|((225^theme)*0x10101);
+            }
+            CodeRows.Page first=new CodeRows.Page(a,1,5,2,0,96,18);
+            CodeRows.Page second=new CodeRows.Page(b,2,5,2,0,96,18);
+            check(!rows.agrees(first,second,5,5),"blank gradient cannot prove identity");
+            check(rows.agrees(first,second,5,6),"glare over an unchanged blank and text");
+            for(int y=h+10;y<h+13;y++)b[y*w+558]=0xff000000|((206^theme)*0x10101);
+            check(!rows.agrees(first,second,5,6),"punctuation in glare");
+            check(!rows.agrees(second,first,5,6),"removed punctuation in glare");
+        }
+    }
     // Runs in every offline build. It has no dependency on private recordings.
+    static void indentGuides() {
+        int w=640,h=15;
+        for(int theme:new int[]{0,255}){
+            OpticalRows rows=new OpticalRows(w,20,h,40,7,140,200);
+            int[] a=new int[3*w*h],b=new int[2*w*h];
+            int bg=0xff000000|((63^theme)*0x10101);
+            int ink=0xff000000|((231^theme)*0x10101);
+            Arrays.fill(a,bg);
+            Arrays.fill(b,bg);
+            for(int y=0;y<h;y++){
+                for(int x:new int[]{56,80,105}){
+                    a[(h+y)*w+x]=0xff000000|((145^theme)*0x10101);
+                    b[y*w+x-1]=0xff000000|((119^theme)*0x10101);
+                }
+                if(y>=3 && y<h-3)for(int x=132;x<174;x+=3)
+                    a[(2*h+y)*w+x]=b[(h+y)*w+x]=ink;
+            }
+            CodeRows.Page first=new CodeRows.Page(a,1,4,3,0,96,18);
+            CodeRows.Page next=new CodeRows.Page(b,2,5,2,0,96,18);
+            check(!rows.agrees(first,next,5,5),"guides cannot prove identity");
+            check(rows.agrees(first,next,5,6),"unchanged guides at different exposures");
+            check(rows.agrees(next,first,5,6),"reversed guide exposure");
+            for(int x:new int[]{104,105,285}){
+                int pos=10*w+x,old=b[pos];
+                b[pos]=ink;
+                check(!rows.agrees(first,next,5,6),"new punctuation beside guide");
+                check(!rows.agrees(next,first,5,6),"removed punctuation beside guide");
+                b[pos]=old;
+            }
+            int[] copy=b.clone();
+            for(int y=0;y<h;y++)b[y*w+104]=bg;
+            check(!rows.agrees(first,next,5,6),"unmatched guide");
+            System.arraycopy(copy,0,b,0,b.length);
+            b[104]=bg;
+            check(!rows.agrees(first,next,5,6),"stroke does not span whole line");
+        }
+    }
     static void smoke() throws Exception {
+        unevenBackground();
+        indentGuides();
         int w=640,n=30,h=30;
         BufferedImage image=new BufferedImage(w,h*n,BufferedImage.TYPE_INT_RGB);
         java.awt.Graphics2D g=image.createGraphics();
@@ -182,6 +244,18 @@ public final class OpticalReplay {
         CodeRows.Page a=rows.inspect(data.clone(),1,true), b=rows.inspect(data.clone(),2,true);
         check(a.first==1 && a.last()==n && rows.agrees(a,b,1,n),"calibrated first page");
         check(rows.matchesLabel(data,data.clone()) && !rows.matchesLabel(data,new int[data.length]),"identity");
+        int[] tag=new int[16*w];
+        for(int i=0;i<tag.length;i++)tag[i]=(i%11<4)?0xff191919:0xffececec;
+        int[] changed=tag.clone();
+        for(int y=0;y<16;y++)Arrays.fill(changed,y*w+208,y*w+235,0xff191919);
+        CaptureRun run=new CaptureRun(rows,new CaptureBook(new File("unused"),w,h),6,2,10);
+        check(run.reference(tag) && run.sample(data,changed,1)==0 && run.labelFocusNeeded()
+            && "tab_changed".equals(run.reason) && run.book.covered==0,"local mismatch stops before refocusing");
+        run.resume(1);
+        check(run.sample(data,changed,2)==0 && !run.labelFocusNeeded(),"no focus loop when resuming");
+        run=new CaptureRun(rows,new CaptureBook(new File("unused"),w,h),6,2,10);
+        check(run.reference(tag) && run.sample(data,new int[tag.length],1)==0 &&
+            "tab_changed".equals(run.reason) && !run.labelFocusNeeded(),"covered label must stop without refocusing");
         Arrays.fill(data,12*h*w,13*h*w,0xff000000);
         try{rows.inspect(data,3,false);throw new AssertionError("missing row");}
         catch(CodeRows.Reject expected){ /* no virtual row insertion */ }

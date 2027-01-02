@@ -8,8 +8,8 @@ android {
         applicationId 'cn.fieldlens.mobile'
         minSdk 29
         targetSdk 35
-        versionCode 64
-        versionName '0.16.4'
+        versionCode 71
+        versionName '0.16.11'
     }
     sourceSets.main.jniLibs.srcDirs = ["$buildDir/generated/tailcat"]
     compileOptions {

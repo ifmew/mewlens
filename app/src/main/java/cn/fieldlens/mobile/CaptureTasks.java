@@ -22,6 +22,8 @@ final class CaptureTasks {
         Bitmap finderBuffer();
         boolean copy(Bitmap raw,Matrix transform);
         void scroll(int ticks,Consumer<Boolean> done);
+        default void pageKey(boolean home,Consumer<Boolean> done){done.accept(false);}
+        void focusLabel(int x,int y);
         void changed();
     }
     static final class Reference {
@@ -73,6 +75,8 @@ final class CaptureTasks {
     boolean busy(){return active!=null;}
     boolean sending(){return active!=null && !active.stopping;}
     String label(){
+        if(active!=null && active.run instanceof PageScan)
+            return active.spec.file+"  ·  已采 "+active.status.optInt("captured_pages")+" 页，待核对";
         return active==null?"":active.spec.file+"  ·  已采 "+active.status.optInt("covered_lines")+" 行";
     }
     void pause(String reason){if(active!=null)active.halt("paused",reason);}
@@ -127,26 +131,34 @@ final class CaptureTasks {
         boolean retry=name.equals("capture_retry");
         require(job!=null && job.peer.equals(peer) && (job.owner==session || retry),"本次共享没有该任务");
         if(retry){
+            require(job.spec.maxPages==0,"整页模式不按行续采，请核对缺口后另行补拍");
             require(job.spec.matches(a),"文件、项目或版本不一致");
             authorize(a,peer,ref);
             int first=a.optInt("start_line");
-            require(job.finished && job.run.book.sealed+1==first &&
-                Arrays.asList("paused","partial","cancelled").contains(job.run.phase),"请从未完成范围的第一行恢复");
+            require(job.finished && job.canResume() && job.run.book.sealed+1==first,
+                "请用 capture_status 查询 retry_start_line，仅可从该行续采");
             job.owner=session;job.begin(ref,first);
         }else if(name.equals("capture_cancel") && job==active){
             job.halt("cancelled","cancelled");
-            reply.complete(result("job_id",job.id,"phase","verifying","stop_requested",true));return;
+            reply.complete(result("job_id",job.id,"phase","verifying","stop_requested",true,
+                "finished",false,"next_tool","capture_status"));return;
         }
         else if(name.equals("capture_result")){
             require(job.finished,"任务仍在运行，请查询 capture_status");
             reply.complete(job.report);return;
         }else if(name.equals("capture_range")){
-            require(job.finished,"请等图块封存后再读取");
-            int from=a.optInt("start_line"),to=a.optInt("end_line");
-            require(from<=to && to<=job.run.book.sealed && to-from+1<=job.spec.rangeLimit(),"请求超出已封存范围或单次行数上限");
+            require(job.finished,"请用 capture_status 等待 finished=true 后再读取");
+            boolean pages=job.spec.maxPages>0;
+            require(a.has("start_page")==pages && a.has("end_page")==pages &&
+                a.has("start_line")!=pages && a.has("end_line")!=pages,
+                pages?"请使用 start_page 和 end_page":"请使用 start_line 和 end_line");
+            int from=a.optInt(pages?"start_page":"start_line"),to=a.optInt(pages?"end_page":"end_line");
+            int bits=a.optInt("text_bits",pages?CaptureTools.PAGE_BITS:0);
+            require(from<=to && to<=job.run.book.sealed && to-from+1<=job.spec.rangeLimit(),
+                "请按升序取图，已封存 "+job.run.book.sealed+(pages?" 页":" 行")+"，单次最多 "+job.spec.rangeLimit()+(pages?" 页":" 行"));
             worker.execute(()->{
                 if(reply.isDone())return;
-                try{reply.complete(CaptureImages.range(job.id,job.run.book,from,to));}
+                try{reply.complete(CaptureImages.range(job.id,job.run.book,from,to,bits));}
                 catch(IOException|RuntimeException|OutOfMemoryError e){reply.complete(result("error","图块读取失败"));}
             });
             return;
@@ -173,21 +185,51 @@ final class CaptureTasks {
         private final Runnable timeout=()->halt("paused","input_timeout");
         Job(CaptureTools.Spec spec,Object session,String peer,String key,String signature){
             this.spec=spec;this.peer=peer;this.key=key;this.signature=signature;owner=session;
-            CodeRows layout=spec.layout;
-            run=new CaptureRun(layout,new CaptureBook(new File(root,id),layout.width,layout.line),spec.overlap,spec.retries,spec.hz);
+            if(spec.maxPages>0){
+                PageScan scan=new PageScan(new File(root,id),spec.width,spec.height,
+                    spec.maxPages,spec.tab[2]-spec.tab[0]);
+                scan.pipeline();run=scan;
+            }
+            else run=new CaptureRun(spec.layout,new CaptureBook(new File(root,id),spec.width,spec.layout.line),spec.overlap,spec.retries,spec.hz);
             run.onAppend=()->{
                 lastPage=priorMs+now()-started;
                 if(firstPage<0)firstPage=lastPage;
             };
         }
         private long now(){return SystemClock.elapsedRealtime();}
+        boolean canResume(){
+            return spec.maxPages==0 && run.terminal && Arrays.asList("paused","partial","cancelled").contains(run.phase);
+        }
         JSONObject snapshot(){
-            int covered=run.book.covered,total=spec.layout.expected;
+            JSONObject data=progress();
+            // Terminal snapshots are only published after sealing. Never suggest sending input automatically.
+            try{
+                data.put("finished",run.terminal);
+                if(!run.terminal)data.put("next_tool","capture_status");
+                else if(run.book.sealed>0)data.put("next_tool","capture_range");
+                if(canResume())data.put("retry_start_line",run.book.sealed+1);
+            }catch(JSONException e){throw new IllegalStateException(e);}
+            return data;
+        }
+        JSONObject progress(){
             long elapsed=priorMs+now()-started;
+            if(run instanceof PageScan){
+                PageScan scan=(PageScan)run;
+                return result("job_id",id,"request_id",spec.request,"expected_file",spec.file,
+                    "project",spec.project,"revision",spec.revision,"phase",run.phase,"reason",run.reason,
+                    "mode","page_down","default_text_bits",CaptureTools.PAGE_BITS,"captured_pages",run.book.sealed,"max_pages",spec.maxPages,
+                    "max_range_pages",spec.rangeLimit(),"elapsed_ms",elapsed,"sampled_frames",run.frames,
+                    "page_down_requests",run.scrolls,"unchanged_count",scan.same,"similarity_per_mille",scan.similarity,
+                    "scrollbar_end_hint",scan.endHint,"early_unchanged_frames",scan.unchangedFrames,
+                    "possible_end","unchanged_after_pagedown".equals(run.reason),"verified_text",false,
+                    "label_correlation_pct",scan.labelScore,"last_reject",run.lastReject);
+            }
+            int covered=run.book.covered,total=spec.layout.expected;
             JSONArray gaps=new JSONArray();
             if(covered<total || total==0)gaps.put(result("first",covered+1,"last",total==0?JSONObject.NULL:total));
             JSONObject status=result("job_id",id,"request_id",spec.request,"expected_file",spec.file,
                 "project",spec.project,"revision",spec.revision,"phase",run.phase,"reason",run.reason,
+                "mode","adaptive_step","default_text_bits",0,
                 "covered_lines",covered,"coverage",covered==0?new JSONArray():new JSONArray().put(CaptureTools.array(1,covered)),
                 "expected_lines",total==0?JSONObject.NULL:total,"gaps",gaps,
                 "effective_frames",run.book.spans.size(),"sampled_frames",run.frames,"rejected_frames",run.rejected,
@@ -276,16 +318,18 @@ final class CaptureTasks {
             lastWheel=now();
             int sent=generation;
             main.postDelayed(timeout,2000);
-            host.scroll(ticks,ok->{
+            Consumer<Boolean> done=ok->{
                 if(sent!=generation)return;
                 main.removeCallbacks(timeout);
                 if(!current())return;
                 token=host.guard();
                 if(!ok || token==null){halt("paused","interrupted");return;}
-                // Two independent exposures and a verified displacement guard the next
-                // input. A queued copy of the old view is discarded by the row matcher.
-                waitForFrame(now()+8);
-            });
+                long at=now();
+                if(run instanceof PageScan)((PageScan)run).afterKey(at);
+                waitForFrame(at+8);
+            };
+            if(run instanceof PageScan)host.pageKey(ticks==PageScan.HOME,done);
+            else host.scroll(ticks,done);
         }
         void halt(String state,String why){
             if(!current())return;
@@ -308,7 +352,12 @@ final class CaptureTasks {
                 main.post(()->{
                     if(active!=this)return;
                     status=summary;report=manifest;finishedAt=now();finished=true;active=null;
-                    priorMs=summary.optLong("elapsed_ms");host.changed();
+                    priorMs=summary.optLong("elapsed_ms");
+                    if(run.labelFocusNeeded() && token.equals(host.guard())){
+                        int[] a=spec.tab;
+                        host.focusLabel(a[0]+(a[2]-a[0])/4,(a[1]+a[3])/2);
+                    }
+                    host.changed();
                 });
             });
         }

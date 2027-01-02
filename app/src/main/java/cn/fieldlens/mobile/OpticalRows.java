@@ -224,7 +224,7 @@ final class OpticalRows extends CodeRows {
     // Compare an active path rather than a tab that can remain visible when
     // deselected. Fit one translation for the whole strip. A bad word cannot
     // shift independently to fit a nearby word.
-    private double correlation(int[] a,int[] b,int shift,int left,int right,int stride){
+    private static double correlation(int[] a,int[] b,int shift,int left,int right,int stride,int tagWidth){
         int n=0;
         long x=0,y=0,xx=0,yy=0,xy=0;
         for(int row=2;row<a.length/tagWidth-2;row++)
@@ -239,33 +239,54 @@ final class OpticalRows extends CodeRows {
         return (xy-(double)x*y/n)/Math.sqrt(va*vb);
     }
     @Override boolean matchesLabel(int[] a,int[] b){
-        labelScore=0;
-        if(a.length!=b.length || a.length%tagWidth!=0 || a.length/tagWidth<12)return false;
+        return matchesLabel(a,b,tagWidth,score->labelScore=score);
+    }
+    static boolean matchesLabel(int[] a,int[] b,int tagWidth,java.util.function.IntConsumer report){
+        report.accept(0);
+        if(tagWidth<30 || a.length!=b.length || a.length%tagWidth!=0 || a.length/tagWidth<12)return false;
         double best=-1;
         int shift=0;
         for(int dy=-2;dy<=2;dy++)for(int dx=-3;dx<=3;dx++){
             int delta=dy*tagWidth+dx;
-            double r=correlation(a,b,delta,3,tagWidth-3,3);
+            double r=correlation(a,b,delta,3,tagWidth-3,3,tagWidth);
             if(r>best){best=r;shift=delta;}
         }
-        double full=correlation(a,b,shift,3,tagWidth-3,1);
-        labelScore=(int)Math.round(full*100);
+        double full=correlation(a,b,shift,3,tagWidth-3,1,tagWidth);
+        report.accept((int)Math.round(full*100));
         if(best<.88 || full<.88)return false;
         for(int x=3;x<tagWidth-3;x+=12){
             int right=Math.min(tagWidth-3,x+24);
-            if(correlation(a,b,shift,right-24,right,1)<.72)return false;
+            if(correlation(a,b,shift,right-24,right,1,tagWidth)<.72)return false;
             if(right==tagWidth-3)break;
         }
         return true;
     }
 
-    // Track column contrast relative to the unprinted gutter on this row.
+    // A reflection can leave the gutter much brighter than the opposite edge.
+    // Sample both margins outside the strokes. Use the more background-like
+    // margin for this theme, then the median so a descender cannot set the level.
+    private final int[] margins=new int[9];
+    private int background(int[] pixels,int offset,int left,int right,int gutterLevel){
+        for(int j=0;j<margins.length;j++){
+            int x=left+(2*j+1)*(right-left)/(2*margins.length);
+            int a=gray(pixels[offset+x]),b=gray(pixels[offset+(line-1)*width+x]);
+            margins[j]=gutterLevel<128?Math.min(a,b):Math.max(a,b);
+        }
+        Arrays.sort(margins);
+        int local=margins[margins.length/2];
+        // Preserve the uniform-panel comparison. Never reinterpret a bright
+        // selection or an opaque overlay as background.
+        int delta=Math.abs(local-gutterLevel);
+        return delta>20 && delta<=84 && (local<128)==(gutterLevel<128)?local:gutterLevel;
+    }
+    private static final int BLOCK=48;
     private long strip(Page page,int row,int[] out){
         int offset=(page.top+(row-page.first)*line)*width;
         int border=Math.max(2,line/8);
-        int bg=gray(page.pixels[offset+line/2*width]);
+        int base=gray(page.pixels[offset+line/2*width]),bg=base;
         long sum=0;
         for(int x=gutter+1;x<width;x++){
+            if((x-gutter-1)%BLOCK==0)bg=background(page.pixels,offset,x,Math.min(width,x+BLOCK),base);
             int lo=255,hi=0;
             for(int y=border;y<line-border;y++){
                 int v=gray(page.pixels[offset+y*width+x]);
@@ -285,6 +306,10 @@ final class OpticalRows extends CodeRows {
             bodyRow=row;
             long aa=strip(a,row,stripA),bb=strip(b,row,stripB);
             if(Math.max(aa,bb)<2500)continue;
+            // Full-height indentation guides can change brightness after a
+            // scroll. They cannot establish a match. Require support in both
+            // directions so a missing stroke still stops the capture.
+            if(Math.max(aa,bb)<36000 && onlyGuides(a,b,row,stripA) && onlyGuides(b,a,row,stripB))continue;
             if(Math.min(aa,bb)<.22*Math.max(aa,bb)){
                 if(a.first!=b.first && Math.max(aa,bb)<36000 && Math.min(aa,bb)<2500 &&
                     (aa>bb?stationary(a,b,row,stripA):stationary(b,a,row,stripB)))continue;
@@ -308,6 +333,32 @@ final class OpticalRows extends CodeRows {
         }
         bodyRow=0;
         return informative>0;
+    }
+    private boolean onlyGuides(Page src,Page other,int row,int[] strip){
+        boolean found=false;
+        for(int x=gutter+1;x<width;x++){
+            if(strip[x]<=10)continue;
+            int sign=guide(src,row,x);
+            if(sign==0 || (guide(other,row,x)!=sign && guide(other,row,x-1)!=sign &&
+                           guide(other,row,x+1)!=sign))return false;
+            found=true;
+        }
+        return found;
+    }
+    private int guide(Page page,int row,int x){
+        if(x<gutter+4 || x+3>=width)return 0;
+        int pos=(page.top+(row-page.first)*line)*width+x;
+        int low=255,high=0,sign=0;
+        for(int y=0;y<line;y++,pos+=width){
+            int v=gray(page.pixels[pos]);
+            int left=v-gray(page.pixels[pos-3]),right=v-gray(page.pixels[pos+3]);
+            if(y==0)sign=left>0?1:-1;
+            if(sign*left<24 || sign*right<24)return 0;
+            low=Math.min(low,v);
+            high=Math.max(high,v);
+            if(high-low>32)return 0;
+        }
+        return sign;
     }
     private static boolean near(int[] strip,int x){
         for(int i=Math.max(0,x-3);i<=Math.min(strip.length-1,x+3);i++)if(strip[i]>20)return true;

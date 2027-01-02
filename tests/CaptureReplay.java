@@ -91,6 +91,14 @@ public final class CaptureReplay {
         check(n==board.total && job.book.sealed==n && "complete".equals(job.phase),"incomplete "+n+" "+job.reason);
     }
     static void faultCases(File root) throws Exception {
+        // The one-tick probe can round up to four lines on a real display.
+        // Six ticks then span 19 lines. Five more would leave a short tail.
+        Board rounded=new Board(71,"java",true);
+        CaptureRun end=run(new File(root,"rounded-probe"),71,10);
+        check(pair(end,rounded,1)==-1 && pair(end,rounded,5)==-6,"rounded probe");
+        check(pair(end,rounded,24)==-6,"use the measured multi-tick rate near EOF");
+        check(pair(end,rounded,42)==0 && end.scrolls==3,"no extra tail scroll");
+        compare(rounded,end);
         Board b=new Board(110,"java",true);
         CaptureRun r=run(new File(root,"fault"),110,10);
         check(pair(r,b,1)==-1,"first trial");
@@ -113,7 +121,8 @@ public final class CaptureReplay {
         check(r.sample(b.screen(r,35),TAB,64)==0 && r.sample(b.screen(r,35),TAB,65)==0 &&
             r.repairs==2 && "partial".equals(r.phase) && r.book.sealed==33,"repair cap");
         r=run(new File(root,"fault-tab"),110,10);pair(r,b,1);
-        check(r.sample(b.screen(r,4),new int[TAB.length],33)==0 && "tab_changed".equals(r.reason),"tab");
+        check(r.sample(b.screen(r,4),new int[TAB.length],33)==0 && "tab_changed".equals(r.reason)
+                && !r.labelFocusNeeded(),"tab");
         r=run(new File(root,"fault-gap"),110,10);pair(r,b,1);
         int[] pixels=b.screen(r,10);
         System.arraycopy(b.image,23*H*W,pixels,12*H*W,H*W);

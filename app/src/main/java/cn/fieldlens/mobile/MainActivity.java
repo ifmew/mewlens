@@ -891,12 +891,19 @@ public final class MainActivity extends Activity implements StillCamera.Listener
         public long previewTime(){return camera.previewTime();}
         public Bitmap finderBuffer(){return camera.finderBuffer();}
         public boolean copy(Bitmap raw,Matrix transform){return camera.copyFinder(raw,transform,1920,1080);}
+        public void focusLabel(int x,int y){camera.focusLabel(x,y);}
         public void scroll(int ticks,java.util.function.Consumer<Boolean> done){
+            dispatch(InputGesture.scroll(ticks),done);
+        }
+        public void pageKey(boolean home,java.util.function.Consumer<Boolean> done){
+            dispatch(home?InputGesture.key("home",InputReports.CTRL):InputGesture.key("pagedown",0),done);
+        }
+        private void dispatch(InputGesture gesture,java.util.function.Consumer<Boolean> done){
             LanMcp source=lan;
             LanMcp.Reply reply=new LanMcp.Reply(false);
             reply.thenAccept(bytes->done.accept(bytes!=null));
             startInput(()->files.sending() && lan==source && source.active() && camera.ready(),
-                InputGesture.scroll(ticks),reply);
+                gesture,reply);
         }
         public void changed(){if(!isDestroyed())refreshCamera();}
     }

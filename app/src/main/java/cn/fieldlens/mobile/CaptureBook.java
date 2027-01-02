@@ -33,14 +33,19 @@ final class CaptureBook {
     }
     final File dir;
     final int width,line;
+    final boolean pages;
     final List<Span> spans=new ArrayList<>();
     final List<Tile> tiles=new ArrayList<>();
     private Png png;
     private int start;
-    int covered,sealed;
+    int covered;
+    volatile int sealed;
     long bytes;
     CaptureBook(File dir,int width,int line){
-        this.dir=dir;this.width=width;this.line=line;
+        this(dir,width,line,false);
+    }
+    CaptureBook(File dir,int width,int line,boolean pages){
+        this.dir=dir;this.width=width;this.line=line;this.pages=pages;
     }
     void append(CodeRows.Page page,int frame) throws IOException {
         if(page.first>covered+1 || page.last()<=covered)throw new IOException("invalid coverage");
@@ -85,6 +90,15 @@ final class CaptureBook {
         return out.toString();
     }
 
+    static void chunk(DataOutput target,String name,byte[] data,int length) throws IOException {
+        target.writeInt(length);
+        target.writeBytes(name);target.write(data,0,length);
+        CRC32 crc=new CRC32();
+        for(int i=0;i<4;i++)crc.update(name.charAt(i));
+        crc.update(data,0,length);
+        target.writeInt((int)crc.getValue());
+    }
+
     // One zlib stream per tile. Patch only IHDR at seal time (the tail height is unknown).
     // PNG filter 0 preserves all RGB samples including small punctuation and syntax colours.
     private static final class Png {
@@ -93,7 +107,6 @@ final class CaptureBook {
         final byte[] row, compressed=new byte[32768];
         final DataOutputStream out;
         final Deflater zip=new Deflater(Deflater.BEST_SPEED);
-        final CRC32 crc=new CRC32();
         int height;
         Png(File file,int width) throws IOException {
             this.file=file;this.width=width;
@@ -104,14 +117,6 @@ final class CaptureBook {
                 out.writeLong(0x89504e470d0a1a0aL);
                 out.write(new byte[25]);
             }catch(IOException e){abort();throw e;}
-        }
-        void chunk(DataOutput target,String name,byte[] data,int length) throws IOException {
-            target.writeInt(length);
-            target.writeBytes(name);target.write(data,0,length);
-            crc.reset();
-            for(int i=0;i<4;i++)crc.update(name.charAt(i));
-            crc.update(data,0,length);
-            target.writeInt((int)crc.getValue());
         }
         void drain() throws IOException {
             int n=zip.deflate(compressed);

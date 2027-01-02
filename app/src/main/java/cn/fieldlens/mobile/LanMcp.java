@@ -52,7 +52,7 @@ final class LanMcp implements Runnable {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Network network;
     final TailLink tail;
-    private final String appName;
+    private final String appName,appVersion;
     private final LinkAddress address;
     private final ServerSocket listener;
     private final String authority;
@@ -84,6 +84,9 @@ final class LanMcp implements Runnable {
         manager = context.getSystemService(ConnectivityManager.class);
         this.host = host;
         appName=context.getString(R.string.app_name);
+        try{
+            appVersion=context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName;
+        }catch(android.content.pm.PackageManager.NameNotFoundException e){throw new IOException(e);}
         preview = new LivePreview(context.getResources(),this,host,main);
         this.tail=tail;
         if(tail!=null){
@@ -428,7 +431,7 @@ final class LanMcp implements Runnable {
                 String requested=args.optString("protocolVersion");
                 String version=Arrays.asList("2025-11-25","2025-06-18","2025-03-26").contains(requested)?requested:"2025-11-25";
                 result.put("protocolVersion",version).put("capabilities",new JSONObject().put("tools",new JSONObject()))
-                    .put("serverInfo",new JSONObject().put("name",tail==null?"FieldLens LAN":"FieldLens Tailcat").put("title",appName).put("version","0.16.4"))
+                    .put("serverInfo",new JSONObject().put("name",tail==null?"FieldLens LAN":"FieldLens Tailcat").put("title",appName).put("version",appVersion))
                     .put("instructions","先调用 devices，设备 ID 为 phone。用 act_and_observe 操作键鼠，keyboard 就绪才可发按键或文本。观察失败先拍照核对，勿重发。可信电脑可直接 speak、listen。持续通话先 call，若 pending 则等手机接听，后续传 call_id，结束用 hangup。");
                 break;
             case "ping": break;
